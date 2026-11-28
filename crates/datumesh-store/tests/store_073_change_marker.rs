@@ -1,0 +1,300 @@
+//! Store 0.7.3 (additive), CONTRACT-patch-0.6.1 item 6 (decided 28 Nov, "item 6's marker"): one O(1) change marker,
+//! so that a periodic job of the mesh asks "did anything change?" without reading data.
+//!
+//! ```text
+//! pub struct ChangeMarker { pub catalogue: u64, pub writes: u64 }   // Clone, Copy, Debug, PartialEq, Eq
+//! fn change_marker(&self) -> Result<ChangeMarker>;                  // default: Error::Unsupported
+//! ```
+//!
+//! * `catalogue` moves on any write to `catalog_entries`, `descriptors`, `listings` or `listed_hosts`;
+//! * `writes` moves on any receipt, cell or version written (stored versions and computed versions);
+//! * both are kept by triggers in a one-row table, migration 20 (PostgreSQL) / 16 (SQLite), new files only. So a
+//!   write by another connection or process, even in raw SQL with no store code, moves them too;
+//! * a read never moves them, and a quiet period leaves them as they are.
+//!
+//! What is pinned where the decision leaves it open: "moves" is "is greater than before" (not by how much);
+//! a cell, receipt or version write leaves `catalogue` as it is (otherwise the catalogue jobs would rebuild on every cell
+//! written); a write that changes nothing (an idempotent put) is not pinned either way. Both backends. Failing on the
+//! test commit (the method is `Unsupported`, there is no migration 20 / 16).
+
+#[macro_use]
+mod common;
+
+use std::collections::BTreeMap;
+
+use common::*;
+use datumesh_core::{Receipt, Type};
+use datumesh_store::{
+    migrate, CatalogEntry, CatalogKind, CatalogSource, ChangeMarker, ListedHost, Listing, SubjectKeys,
+};
+
+const SRC: &str = "source.example";
+const T1: &str = "2026-11-16T00:00:00.000000Z";
+
+fn day(d: u32) -> String {
+    format!("2024-03-{d:02}T00:00:00.000000Z")
+}
+
+fn marker(s: &TStore) -> ChangeMarker {
+    s.change_marker().unwrap_or_else(|e| panic!("change_marker: {e:?}"))
+}
+
+fn entry(name: &str, description: &str) -> CatalogEntry {
+    CatalogEntry {
+        kind: CatalogKind::Function,
+        name: name.to_string(),
+        hash: None,
+        label: "l".to_string(),
+        description: description.to_string(),
+        args: BTreeMap::new(),
+        examples: "[]".to_string(),
+        source: CatalogSource::Publisher,
+        signed_by: Some("rates.example.org".to_string()),
+    }
+}
+
+fn listing(name: &str, body: &str) -> Listing {
+    let d = stored_descriptor(&[("date", Type::Date)], body);
+    Listing {
+        host: SRC.to_string(),
+        name: name.to_string(),
+        fn_hash: fn_hash_of(&d),
+        subjects: vec![SubjectKeys::new("finance", "rate", "interest_rate", "gb")],
+        descriptor: d,
+        key_id: format!("{SRC}#k1"),
+        label: "Bank Rate".to_string(),
+        description: "The bank rate of the source.".to_string(),
+        fetched_at: T1.to_string(),
+        listed_at: T1.to_string(),
+    }
+}
+
+/// The EUR/USD cell's id (the stored-number vector).
+fn usd_cell() -> String {
+    Receipt::from_json(&input(&vector("receipt/stored-number"))).unwrap().cell().id()
+}
+
+/// Runs `write` and checks that `catalogue` moved (`cat`) or not, and `writes` moved (`wr`) or not; `None` leaves
+/// that counter unpinned.
+fn after(s: &TStore, what: &str, cat: Option<bool>, wr: Option<bool>, write: impl FnOnce()) {
+    let before = marker(s);
+    write();
+    let now = marker(s);
+    assert!(now.catalogue >= before.catalogue && now.writes >= before.writes, "{what}: the counters only increase");
+    if let Some(c) = cat {
+        assert_eq!(now.catalogue > before.catalogue, c, "{what}: catalogue {before:?} -> {now:?}");
+    }
+    if let Some(w) = wr {
+        assert_eq!(now.writes > before.writes, w, "{what}: writes {before:?} -> {now:?}");
+    }
+}
+
+// ---- the migration -------------------------------------------------------------------------------------------------
+
+fn migration_20_and_16_are_the_last_and_additive(b: Backend) {
+    let ms = match b {
+        Backend::Pg => migrate::MIGRATIONS,
+        Backend::Sqlite => migrate::sqlite::MIGRATIONS,
+    };
+    let want = if b == Backend::Pg { 20 } else { 16 };
+    let last = ms.last().unwrap();
+    assert_eq!(last.version, want, "the marker's migration is the last");
+    assert_eq!(ms.len() as u32, want);
+    assert!(last.name.starts_with(&format!("{want:04}_")) && last.name.ends_with(".sql"), "{}", last.name);
+    // additive: no released table is dropped or rewritten, no existing row is deleted
+    let sql = last.sql.to_lowercase();
+    for bad in ["drop table", "delete from", "alter table versions", "alter table receipts", "alter table cells"] {
+        assert!(!sql.contains(bad), "{}: `{bad}`", last.name);
+    }
+}
+
+/// On a store migrated to the previous last migration (19 / 15) with rows in it, the migration applies alone and
+/// changes no stored row; the marker then answers, and the next write moves it.
+fn the_migration_applies_on_a_store_with_rows(b: Backend) {
+    let db = TestDb::empty(b);
+    let n_old = if b == Backend::Pg { 19 } else { 15 };
+    let old: Vec<&migrate::Migration> = match b {
+        Backend::Pg => migrate::MIGRATIONS[..n_old].iter().collect(),
+        Backend::Sqlite => migrate::sqlite::MIGRATIONS[..n_old].iter().collect(),
+    };
+    db.exec(db.pick(
+        "CREATE TABLE IF NOT EXISTS datumesh_schema_migrations (version integer PRIMARY KEY, name text NOT NULL, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())",
+        "CREATE TABLE IF NOT EXISTS datumesh_schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))) STRICT",
+    ))
+    .unwrap();
+    for m in &old {
+        db.exec(m.sql).unwrap();
+        db.exec(&format!(
+            "INSERT INTO datumesh_schema_migrations (version, name, checksum) VALUES ({}, '{}', '{}')",
+            m.version,
+            m.name,
+            m.checksum()
+        ))
+        .unwrap();
+    }
+    let s = db.store();
+    s.upsert_catalog(&[entry("rates.example.org/a", "d")]).unwrap();
+    let h = s.put_receipt(&stored_number_with("1.1", &day(1), &day(1))).unwrap();
+    s.put_version(&usd_cell(), &day(1), &h).unwrap();
+    let rows = |db: &TestDb| {
+        (
+            db.texts("SELECT name || '|' || description FROM catalog_entries ORDER BY name"),
+            db.texts("SELECT cell_id || '|' || tx || '|' || receipt_hash FROM versions ORDER BY cell_id, tx"),
+            db.count("receipts"),
+            db.count("cells"),
+        )
+    };
+    let before = rows(&db);
+    let applied = match b {
+        Backend::Pg => migrate::apply(&db.pg().bare_store()).unwrap(),
+        Backend::Sqlite => migrate::sqlite::apply(&db.lite().store_with(datumesh_store::SqliteOptions::new())).unwrap(),
+    };
+    assert_eq!(applied, vec![n_old as u32 + 1], "exactly the marker's migration");
+    assert_eq!(rows(&db), before, "no stored row changes");
+    let s = db.bare_store();
+    let m0 = marker(&s);
+    let h2 = s.put_receipt(&stored_number_with("1.2", &day(2), &day(2))).unwrap();
+    s.put_version(&usd_cell(), &day(2), &h2).unwrap();
+    assert!(marker(&s).writes > m0.writes, "a write after the migration moves the marker");
+}
+
+// ---- each kind of write ---------------------------------------------------------------------------------------------
+
+fn the_catalogue_counter_moves_on_each_catalogue_write(b: Backend) {
+    let db = TestDb::migrated(b);
+    let s = db.store();
+    let w = Some(false);
+    after(&s, "upsert_catalog (new)", Some(true), w, || {
+        s.upsert_catalog(&[entry("rates.example.org/a", "d")]).unwrap();
+    });
+    after(&s, "upsert_catalog (changed)", Some(true), w, || {
+        s.upsert_catalog(&[entry("rates.example.org/a", "another description")]).unwrap();
+    });
+    after(&s, "put_descriptor", Some(true), w, || {
+        s.put_descriptor(&stored_descriptor(&[("k", Type::Number)], "marker")).unwrap();
+    });
+    after(&s, "put_listing (new)", Some(true), w, || {
+        s.put_listing(&listing(&format!("{SRC}/bank_rate"), "a")).unwrap();
+    });
+    after(&s, "put_listing (changed)", Some(true), w, || {
+        s.put_listing(&listing(&format!("{SRC}/bank_rate"), "b")).unwrap();
+    });
+    after(&s, "set_listing_unreached", Some(true), w, || {
+        assert!(s.set_listing_unreached(&format!("{SRC}/bank_rate"), Some(T1)).unwrap());
+    });
+    after(&s, "delete_listing", Some(true), w, || {
+        assert!(s.delete_listing(&format!("{SRC}/bank_rate")).unwrap());
+    });
+    let host = ListedHost { host: SRC.into(), last_seen: Some("2026-11-16".into()), unreachable_since: None };
+    after(&s, "put_listed_host (new)", Some(true), w, || {
+        assert!(s.put_listed_host(&host).unwrap());
+    });
+    after(&s, "put_listed_host (changed)", Some(true), w, || {
+        assert!(s.put_listed_host(&ListedHost { unreachable_since: Some(T1.into()), ..host.clone() }).unwrap());
+    });
+    after(&s, "delete_listed_host", Some(true), w, || {
+        assert!(s.delete_listed_host(SRC).unwrap());
+    });
+}
+
+fn the_writes_counter_moves_on_each_receipt_cell_or_version_write(b: Backend) {
+    let db = TestDb::migrated(b);
+    let s = db.store();
+    let cat = Some(false);
+    let cell = usd_cell();
+    let mut h1 = String::new();
+    after(&s, "put_receipt (a new cell)", cat, Some(true), || {
+        h1 = s.put_receipt(&stored_number_with("1.1", &day(1), &day(1))).unwrap();
+    });
+    after(&s, "put_version", cat, Some(true), || {
+        s.put_version(&cell, &day(1), &h1).unwrap();
+    });
+    let mut h2 = String::new();
+    after(&s, "put_receipt (a second receipt of the cell)", cat, Some(true), || {
+        h2 = s.put_receipt(&stored_number_with("1.2", &day(2), &day(2))).unwrap();
+    });
+    after(&s, "put_computed", cat, Some(true), || {
+        s.put_computed(&cell, &day(2), &h2).unwrap();
+    });
+    let bytes = stored_number_with("1.3", &day(3), &day(3));
+    after(&s, "put_cells (receipt and version in one call)", cat, Some(true), || {
+        s.put_cells(&[datumesh_store::CellWrite::new(&bytes, Some((cell.as_str(), day(3).as_str())))]).unwrap();
+    });
+    // slice members: a new cell of a function (the cells index) written with put_member
+    let sdb = TestDb::migrated(b);
+    let ss = slice_store(&sdb);
+    let h = ss.put_descriptor(&stored_descriptor(&[("k", Type::Number)], "w")).unwrap();
+    let c = slice_cell("f", &h, &[("k", sc(Type::Number, "1"))]);
+    after(&ss, "put_member (receipt and version of a new cell)", cat, Some(true), || {
+        put_member(&ss, &c, "1", &day(1), &day(1));
+    });
+}
+
+// ---- reads, quiet, other connections ---------------------------------------------------------------------------------
+
+fn reads_and_a_quiet_period_leave_the_marker(b: Backend) {
+    let db = TestDb::migrated(b);
+    let s = db.store();
+    s.upsert_catalog(&[entry("rates.example.org/a", "d")]).unwrap();
+    let h = s.put_receipt(&stored_number_with("1.1", &day(1), &day(1))).unwrap();
+    s.put_version(&usd_cell(), &day(1), &h).unwrap();
+    s.put_listing(&listing(&format!("{SRC}/bank_rate"), "a")).unwrap();
+    let m = marker(&s);
+    assert_eq!(marker(&s), m, "reading the marker moves nothing");
+    let _ = s.latest(&usd_cell()).unwrap();
+    let _ = s.version_asof(&usd_cell(), &day(9)).unwrap();
+    let _ = s.receipt(&h);
+    let _ = s.receipts_many(&[h.as_str()]).unwrap();
+    let _ = s.catalog_entries_all(100).unwrap();
+    let _ = s.catalog_entries_with_facets().unwrap();
+    let _ = s.catalog_summary().unwrap();
+    let _ = s.listing(&format!("{SRC}/bank_rate")).unwrap();
+    let _ = s.listings_of(SRC).unwrap();
+    let _ = s.listed_hosts().unwrap();
+    let _ = s.text_find("rates", 10).unwrap();
+    assert_eq!(marker(&s), m, "reads move nothing");
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert_eq!(marker(&s), m, "a quiet period moves nothing");
+    // another store of the same database sees the same marker
+    assert_eq!(marker(&db.open_again()), m, "the marker is the database's");
+}
+
+/// Writes made by another connection move the marker a store reads: another store of the database (its own pool), and
+/// raw SQL from a connection that runs no store code (as another process's write: the triggers are in the database).
+fn writes_by_another_connection_move_it(b: Backend) {
+    let db = TestDb::migrated(b);
+    let s = db.store();
+    s.upsert_catalog(&[entry("rates.example.org/a", "d")]).unwrap();
+    let other = db.open_again();
+    after(&s, "upsert_catalog by another store", Some(true), None, || {
+        other.upsert_catalog(&[entry("rates.example.org/b", "d")]).unwrap();
+    });
+    after(&s, "put_receipt by another store", None, Some(true), || {
+        other.put_receipt(&stored_number_with("1.1", &day(1), &day(1))).unwrap();
+    });
+    after(&s, "raw SQL update of a catalogue entry", Some(true), None, || {
+        db.exec("UPDATE catalog_entries SET description = 'changed by hand' WHERE name = 'rates.example.org/a'")
+            .unwrap();
+    });
+    let h = other.put_receipt(&stored_number_with("1.2", &day(2), &day(2))).unwrap();
+    after(&s, "raw SQL insert of a version", None, Some(true), || {
+        db.raw_version(&usd_cell(), &day(2), &h).unwrap();
+    });
+}
+
+fn the_marker_needs_no_rows_and_starts_somewhere(b: Backend) {
+    let db = TestDb::migrated(b);
+    let s = db.bare_store();
+    let m = marker(&s);
+    assert_eq!(marker(&s), m, "an empty store answers, and answers the same");
+}
+
+backends!(
+    migration_20_and_16_are_the_last_and_additive,
+    the_migration_applies_on_a_store_with_rows,
+    the_catalogue_counter_moves_on_each_catalogue_write,
+    the_writes_counter_moves_on_each_receipt_cell_or_version_write,
+    reads_and_a_quiet_period_leave_the_marker,
+    writes_by_another_connection_move_it,
+    the_marker_needs_no_rows_and_starts_somewhere,
+);

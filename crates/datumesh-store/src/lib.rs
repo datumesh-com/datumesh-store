@@ -1641,6 +1641,25 @@ pub trait Store: Resolver + sealed::Sealed {
         let _ = name;
         Err(Error::Unsupported("a listing's unreached clock needs a store of 0.7.2".into()))
     }
+    /// The store's change marker (CONTRACT-patch-0.6.1 item 6, decided 28 Nov): two counters kept by the database's
+    /// own triggers in a one-row table, read in one row. `catalogue` moves on any write to the catalogue entries, the
+    /// descriptors, the listings or the listed hosts; `writes` on any receipt, cell or version written. Writes by any
+    /// connection or process of the database move them; reads never do. A caller compares a marker with the one of its
+    /// last run and does its work only when it moved. The default is [`Error::Unsupported`] (the caller then does its
+    /// work as before). Since 0.7.3.
+    fn change_marker(&self) -> Result<ChangeMarker> {
+        Err(Error::Unsupported("the change marker needs a store of 0.7.3".into()))
+    }
+}
+
+/// The store's change marker ([`Store::change_marker`]): counters that only increase, each moved by its kind of write.
+/// Since 0.7.3.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct ChangeMarker {
+    /// Moved by any write to the catalogue entries, the descriptors, the listings or the listed hosts.
+    pub catalogue: u64,
+    /// Moved by any receipt, cell or version (stored or computed) written.
+    pub writes: u64,
 }
 
 /// The seal of [`Store`]: a public trait in a private module, so no other crate can name it,

@@ -49,15 +49,17 @@ fn listing_row(db: &TestDb) -> Vec<Vec<String>> {
     ))
 }
 
+/// Migration 19 (SQLite 15), the clock, at its place; later releases add more after it (0.7.3 adds the change marker,
+/// `store_073_change_marker.rs`, which states the latest).
 fn migration_19_and_15_are_the_last_and_named(b: Backend) {
     let ms = match b {
         Backend::Pg => migrate::MIGRATIONS,
         Backend::Sqlite => migrate::sqlite::MIGRATIONS,
     };
-    let last = ms.last().unwrap();
     let want = if b == Backend::Pg { (19, "0019_listing_unreached.sql") } else { (15, "0015_listing_unreached.sql") };
-    assert_eq!((last.version, last.name), want);
-    assert_eq!(ms.len() as u32, want.0);
+    let m = &ms[want.0 as usize - 1];
+    assert_eq!((m.version, m.name), want);
+    assert!(ms.len() as u32 >= want.0);
 }
 
 /// The column is nullable, and existing listings get none (the migration is additive: no other column changes).
@@ -92,7 +94,12 @@ fn the_migration_adds_a_nullable_column_to_existing_rows(b: Backend) {
         Backend::Pg => migrate::apply(&db.pg().bare_store()).unwrap(),
         Backend::Sqlite => migrate::sqlite::apply(&db.lite().store_with(datumesh_store::SqliteOptions::new())).unwrap(),
     };
-    assert_eq!(applied, vec![n_old as u32 + 1]);
+    assert_eq!(applied.first(), Some(&(n_old as u32 + 1)), "the clock's migration first (later ones follow)");
+    let all = match b {
+        Backend::Pg => migrate::MIGRATIONS.len() as u32,
+        Backend::Sqlite => migrate::sqlite::MIGRATIONS.len() as u32,
+    };
+    assert_eq!(applied, (n_old as u32 + 1..=all).collect::<Vec<u32>>());
     assert_eq!(listing_row(&db), vec![vec![format!("{}|{}", before[0][0], "")]], "the row unchanged, no clock");
     assert_eq!(db.bare_store().listing_unreached(&name()).unwrap(), None);
 }
