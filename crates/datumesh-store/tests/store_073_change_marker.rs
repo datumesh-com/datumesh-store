@@ -6,7 +6,8 @@
 //! fn change_marker(&self) -> Result<ChangeMarker>;                  // default: Error::Unsupported
 //! ```
 //!
-//! * `catalogue` moves on any write to `catalog_entries`, `descriptors`, `listings` or `listed_hosts`;
+//! * `catalogue` moves on any write to `catalog_entries`, `descriptors`, `listings` or `listed_hosts`, and (decided 28 Nov,
+//!   after the test writer's reading) to the name and class bindings and the dictionary values (`key_values`);
 //! * `writes` moves on any receipt, cell or version written (stored versions and computed versions);
 //! * both are kept by triggers in a one-row table, migration 20 (PostgreSQL) / 16 (SQLite), new files only. So a
 //!   write by another connection or process, even in raw SQL with no store code, moves them too;
@@ -25,7 +26,7 @@ use std::collections::BTreeMap;
 use common::*;
 use datumesh_core::{Receipt, Type};
 use datumesh_store::{
-    migrate, CatalogEntry, CatalogKind, CatalogSource, ChangeMarker, ListedHost, Listing, SubjectKeys,
+    migrate, CatalogEntry, CatalogKind, CatalogSource, ChangeMarker, KeyValue, ListedHost, Listing, SubjectKeys,
 };
 
 const SRC: &str = "source.example";
@@ -197,6 +198,40 @@ fn the_catalogue_counter_moves_on_each_catalogue_write(b: Backend) {
     });
 }
 
+/// Bindings and dictionary values are catalogue writes too (decided 28 Nov): a rebind to a stored descriptor, a class
+/// binding, a closed binding, a new or changed dictionary value each move `catalogue`, and none moves `writes`.
+fn the_catalogue_counter_moves_on_bindings_and_dictionary_values(b: Backend) {
+    let db = TestDb::migrated(b);
+    let s = db.store();
+    let name = "rates.example.org/fx_rate";
+    let owner = "rates.example.org/verse";
+    let d1 = s.put_descriptor(&stored_descriptor(&[("k", Type::Number)], "one")).unwrap();
+    let d2 = s.put_descriptor(&stored_descriptor(&[("k", Type::Number)], "two")).unwrap();
+    let class = test_class();
+    let class_hash = put_test_class(&s, &class);
+    s.upsert_catalog(&[entry(owner, "d")]).unwrap();
+    let w = Some(false);
+    after(&s, "bind_name (new)", Some(true), w, || {
+        s.bind_name(name, &d1, &day(1)).unwrap();
+    });
+    after(&s, "bind_name (rebind to a stored descriptor)", Some(true), w, || {
+        s.bind_name(name, &d2, &day(2)).unwrap();
+    });
+    after(&s, "close_binding", Some(true), w, || {
+        s.close_binding(name, &day(3)).unwrap();
+    });
+    after(&s, "bind_class", Some(true), w, || {
+        s.bind_class("rates.example.org/fx_pair", &class_hash, &day(4)).unwrap();
+    });
+    let kv = |label: &str| KeyValue { value: "Gen".to_string(), label: label.to_string(), aliases: vec![] };
+    after(&s, "upsert_key_values (new)", Some(true), w, || {
+        s.upsert_key_values(owner, "book", &[kv("Genesis")]).unwrap();
+    });
+    after(&s, "upsert_key_values (changed label)", Some(true), w, || {
+        s.upsert_key_values(owner, "book", &[kv("The Book of Genesis")]).unwrap();
+    });
+}
+
 fn the_writes_counter_moves_on_each_receipt_cell_or_version_write(b: Backend) {
     let db = TestDb::migrated(b);
     let s = db.store();
@@ -293,6 +328,7 @@ backends!(
     migration_20_and_16_are_the_last_and_additive,
     the_migration_applies_on_a_store_with_rows,
     the_catalogue_counter_moves_on_each_catalogue_write,
+    the_catalogue_counter_moves_on_bindings_and_dictionary_values,
     the_writes_counter_moves_on_each_receipt_cell_or_version_write,
     reads_and_a_quiet_period_leave_the_marker,
     writes_by_another_connection_move_it,
