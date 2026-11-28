@@ -317,6 +317,68 @@ fn writes_by_another_connection_move_it(b: Backend) {
     });
 }
 
+// ---- no serialised writers (decided 28 Nov, after the first implementation) ---------------------------------------
+
+/// Runs `write` on another thread while the PostgreSQL connection `open` holds a transaction that ran `held` (and is not
+/// ended), and returns whether `write` finished within 2 s; the transaction is then rolled back and the thread joined.
+fn finishes_beside(db: &TestDb, held: &str, write: impl FnOnce() + Send + 'static) -> bool {
+    let mut open = db.pg().client();
+    open.batch_execute(&format!("BEGIN; {held}")).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let t = std::thread::spawn(move || {
+        write();
+        let _ = tx.send(());
+    });
+    let done = rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok();
+    open.batch_execute("ROLLBACK").unwrap();
+    t.join().unwrap();
+    done
+}
+
+/// On PostgreSQL the marker holds no lock that every writer waits on (each counter a sequence bumped by statement
+/// triggers): while one connection has written receipts, cells and versions in a transaction it has not ended, another
+/// connection's receipt (a new cell of another function, so no row both need) commits at once. The open writer's
+/// statements are empty inserts: they fire the tables' statement triggers (the marker's) and no row trigger (the version
+/// sequence's advisory lock, which serialises version writers by design, is not the marker's). SQLite has one writer
+/// at a time anyway: nothing to test there.
+fn a_cell_writer_in_an_open_transaction_blocks_no_other_writer(b: Backend) {
+    if b == Backend::Sqlite {
+        return;
+    }
+    let db = TestDb::migrated(b);
+    let s = db.store();
+    let ss = slice_store(&db);
+    let h = ss.put_descriptor(&stored_descriptor(&[("k", Type::Number)], "beside")).unwrap();
+    let c = slice_cell("f", &h, &[("k", sc(Type::Number, "1"))]);
+    let bytes = slice_receipt(&c, "1", &day(1), &day(1));
+    let held = "INSERT INTO receipts SELECT * FROM receipts WHERE false; \
+                INSERT INTO cells SELECT * FROM cells WHERE false; \
+                INSERT INTO versions SELECT * FROM versions WHERE false;";
+    let other = s.clone();
+    let done = finishes_beside(&db, held, move || {
+        other.put_receipt(&bytes).unwrap();
+    });
+    assert!(done, "a receipt write waited for another connection's open transaction of receipts, cells and versions");
+    assert!(marker(&s).writes > 0);
+}
+
+/// The same for the catalogue: while one connection has changed a catalogue entry in an open transaction, another
+/// connection's write of another entry commits at once.
+fn a_catalogue_writer_in_an_open_transaction_blocks_no_other_writer(b: Backend) {
+    if b == Backend::Sqlite {
+        return;
+    }
+    let db = TestDb::migrated(b);
+    let s = db.store();
+    s.upsert_catalog(&[entry("rates.example.org/a", "d")]).unwrap();
+    let held = "UPDATE catalog_entries SET description = 'held open' WHERE name = 'rates.example.org/a';";
+    let other = s.clone();
+    let done = finishes_beside(&db, held, move || {
+        other.upsert_catalog(&[entry("rates.example.org/b", "d")]).unwrap();
+    });
+    assert!(done, "a catalogue write waited for another connection's open catalogue transaction");
+}
+
 fn the_marker_needs_no_rows_and_starts_somewhere(b: Backend) {
     let db = TestDb::migrated(b);
     let s = db.bare_store();
@@ -333,4 +395,6 @@ backends!(
     reads_and_a_quiet_period_leave_the_marker,
     writes_by_another_connection_move_it,
     the_marker_needs_no_rows_and_starts_somewhere,
+    a_cell_writer_in_an_open_transaction_blocks_no_other_writer,
+    a_catalogue_writer_in_an_open_transaction_blocks_no_other_writer,
 );
