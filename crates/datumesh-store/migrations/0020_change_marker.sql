@@ -8,22 +8,19 @@
 -- writes:    moved by any write to receipts, cells, versions and computed_versions (a cell write leaves
 --            catalogue as it is).
 --
--- The triggers are BEFORE ... FOR EACH STATEMENT. PostgreSQL fires every statement-level BEFORE trigger
--- before any row-level trigger of the statement, so the marker's row lock is always taken before the
--- version sequence's advisory lock (versions_assign_seq) and before any row lock: one lock order for
--- every writer. A write by any connection moves it, including raw SQL from another process.
-CREATE TABLE change_marker (
-    id smallint PRIMARY KEY CHECK (id = 1),
-    catalogue bigint NOT NULL DEFAULT 0 CHECK (catalogue >= 0),
-    writes bigint NOT NULL DEFAULT 0 CHECK (writes >= 0)
-);
-INSERT INTO change_marker (id) VALUES (1);
+-- Each counter is a SEQUENCE (decided 28 Nov, after the first implementation): bumped by statement-level
+-- triggers with nextval, which take no row lock, so no writer waits on another (an open transaction blocks
+-- no other writer). The reader reads last_value, O(1). A rolled-back write may move a counter: one rebuild
+-- too many, which is harmless. A write by any connection moves it, including raw SQL from another process.
+-- The sequences keep CACHE 1 (the default), so every session reads the same last_value.
+CREATE SEQUENCE change_catalogue_seq AS bigint;
+CREATE SEQUENCE change_writes_seq AS bigint;
 
 CREATE FUNCTION datumesh_change_marker_catalogue() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    UPDATE change_marker SET catalogue = catalogue + 1 WHERE id = 1;
+    PERFORM nextval('change_catalogue_seq');
     RETURN NULL;
 END
 $$;
@@ -32,7 +29,7 @@ CREATE FUNCTION datumesh_change_marker_writes() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    UPDATE change_marker SET writes = writes + 1 WHERE id = 1;
+    PERFORM nextval('change_writes_seq');
     RETURN NULL;
 END
 $$;

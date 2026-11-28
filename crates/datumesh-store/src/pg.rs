@@ -2743,7 +2743,14 @@ impl Store for PgStore {
 
     fn change_marker(&self) -> Result<crate::ChangeMarker> {
         self.run("change_marker", |c| {
-            let row = c.client.query_one("SELECT catalogue, writes FROM change_marker WHERE id = 1", &[]).db()?;
+            // Each counter is a sequence (migration 20): last_value is O(1) and takes no lock.
+            let row = c
+                .client
+                .query_one(
+                    "SELECT (SELECT last_value FROM change_catalogue_seq), (SELECT last_value FROM change_writes_seq)",
+                    &[],
+                )
+                .db()?;
             let catalogue: i64 = row.try_get(0).db()?;
             let writes: i64 = row.try_get(1).db()?;
             Ok(crate::ChangeMarker { catalogue: catalogue as u64, writes: writes as u64 })
