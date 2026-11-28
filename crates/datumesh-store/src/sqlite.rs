@@ -2739,6 +2739,15 @@ impl Store for SqliteStore {
         })
     }
 
+    // The counters commit with the writer (one writer at a time): nothing is ever in flight here.
+    fn writers_in_flight(&self) -> Result<Option<u64>> {
+        Ok(None)
+    }
+
+    fn writers_finished(&self, _h: u64) -> Result<bool> {
+        Ok(true)
+    }
+
     fn change_marker(&self) -> Result<crate::ChangeMarker> {
         self.run("change_marker", |c| {
             let (catalogue, writes): (i64, i64) = c

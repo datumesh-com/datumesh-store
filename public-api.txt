@@ -545,6 +545,8 @@ pub fn datumesh_store::PgStore::version_asof(&self, &str, &str) -> datumesh_stor
 pub fn datumesh_store::PgStore::versions(&self, &str, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Version>>
 pub fn datumesh_store::PgStore::versions_between(&self, &str, &str, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceMember>>
 pub fn datumesh_store::PgStore::versions_limit(&self, &str, &str, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Version>>
+pub fn datumesh_store::PgStore::writers_finished(&self, u64) -> datumesh_store::Result<bool>
+pub fn datumesh_store::PgStore::writers_in_flight(&self) -> datumesh_store::Result<core::option::Option<u64>>
 pub struct datumesh_store::PoolOptions
 impl datumesh_store::PoolOptions
 pub fn datumesh_store::PoolOptions::barrier_timeout(self, core::time::Duration) -> datumesh_store::PoolOptions
@@ -739,6 +741,8 @@ pub fn datumesh_store::SqliteStore::version_asof(&self, &str, &str) -> datumesh_
 pub fn datumesh_store::SqliteStore::versions(&self, &str, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Version>>
 pub fn datumesh_store::SqliteStore::versions_between(&self, &str, &str, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceMember>>
 pub fn datumesh_store::SqliteStore::versions_limit(&self, &str, &str, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Version>>
+pub fn datumesh_store::SqliteStore::writers_finished(&self, u64) -> datumesh_store::Result<bool>
+pub fn datumesh_store::SqliteStore::writers_in_flight(&self) -> datumesh_store::Result<core::option::Option<u64>>
 pub struct datumesh_store::SubjectKeys
 pub datumesh_store::SubjectKeys::domain: alloc::string::String
 pub datumesh_store::SubjectKeys::measure: alloc::string::String
@@ -933,6 +937,8 @@ pub fn datumesh_store::Store::version_asof(&self, &str, &str) -> datumesh_store:
 pub fn datumesh_store::Store::versions(&self, &str, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Version>>
 pub fn datumesh_store::Store::versions_between(&self, &str, &str, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceMember>>
 pub fn datumesh_store::Store::versions_limit(&self, &str, &str, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Version>>
+pub fn datumesh_store::Store::writers_finished(&self, u64) -> datumesh_store::Result<bool>
+pub fn datumesh_store::Store::writers_in_flight(&self) -> datumesh_store::Result<core::option::Option<u64>>
 impl datumesh_store::Store for datumesh_store::PgStore
 pub fn datumesh_store::PgStore::barrier(&self) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::bind_class(&self, &str, &str, &str) -> datumesh_store::Result<()>
@@ -1047,6 +1053,8 @@ pub fn datumesh_store::PgStore::version_asof(&self, &str, &str) -> datumesh_stor
 pub fn datumesh_store::PgStore::versions(&self, &str, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Version>>
 pub fn datumesh_store::PgStore::versions_between(&self, &str, &str, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceMember>>
 pub fn datumesh_store::PgStore::versions_limit(&self, &str, &str, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Version>>
+pub fn datumesh_store::PgStore::writers_finished(&self, u64) -> datumesh_store::Result<bool>
+pub fn datumesh_store::PgStore::writers_in_flight(&self) -> datumesh_store::Result<core::option::Option<u64>>
 impl datumesh_store::Store for datumesh_store::SqliteStore
 pub fn datumesh_store::SqliteStore::barrier(&self) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::bind_class(&self, &str, &str, &str) -> datumesh_store::Result<()>
@@ -1161,6 +1169,8 @@ pub fn datumesh_store::SqliteStore::version_asof(&self, &str, &str) -> datumesh_
 pub fn datumesh_store::SqliteStore::versions(&self, &str, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Version>>
 pub fn datumesh_store::SqliteStore::versions_between(&self, &str, &str, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceMember>>
 pub fn datumesh_store::SqliteStore::versions_limit(&self, &str, &str, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Version>>
+pub fn datumesh_store::SqliteStore::writers_finished(&self, u64) -> datumesh_store::Result<bool>
+pub fn datumesh_store::SqliteStore::writers_in_flight(&self) -> datumesh_store::Result<core::option::Option<u64>>
 pub fn datumesh_store::sort_key(&[(&str, &str, &str)]) -> alloc::vec::Vec<u8>
 pub type datumesh_store::Facets = alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::vec::Vec<alloc::string::String>>
 pub type datumesh_store::RecordingClock = alloc::rcs::arc::Arc<(dyn core::ops::function::Fn() -> alloc::string::String + core::marker::Send + core::marker::Sync)>

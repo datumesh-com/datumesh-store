@@ -4,12 +4,17 @@ All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
 ## 0.7.3
 
-Patch: the change marker (CONTRACT-patch-0.6.1 item 6; decided 28 Nov). Additive, with migrations 20 (PostgreSQL) and 16 (SQLite), which add one table and triggers and change no stored row. A store at 0.7.3 requires migration 20 / 16 before the marker call; the calls of 0.7.2 are unchanged.
+Patch: the change marker (CONTRACT-patch-0.6.1 item 6; decided 28 Nov, with its second and third rounds). Additive, with migrations 20 (PostgreSQL) and 16 (SQLite), which add one table and triggers and change no stored row. A store at 0.7.3 requires migration 20 / 16 before the marker call; the calls of 0.7.2 are unchanged.
 
 - **A change marker.** `Store::change_marker() -> Result<ChangeMarker>` reads two counters, kept by triggers in the database (on PostgreSQL two sequences, so no writer waits on another; on SQLite one row): `catalogue` moves on any write to `catalog_entries`, `descriptors`, `listings`, `listed_hosts`, the name and class bindings and `key_values`; `writes` moves on any receipt, cell, version or computed version written. A cell, receipt or version write leaves `catalogue` as it is. Reads move neither. Writes by any connection or process of the database move them, since the triggers are in the database. A caller compares a marker with the one of its last run and works only when it moved.
+- **Triggers after the statement.** The marker's triggers are `AFTER ... FOR EACH STATEMENT` on PostgreSQL, so a statement that wrote nothing moves nothing. `key_values` moves `catalogue` only when a dictionary column changes (`owner`, `key`, `value`, `label`, `aliases`): `n_cells`, which `refresh_value_counts` sets, is derived and moves neither counter.
+- **Writers in flight (PostgreSQL).** A sequence moves at `nextval`, before its writer commits. Two new `Store` methods let a caller work again once such a writer has ended:
+  - `writers_in_flight() -> Result<Option<u64>>`, read right after `change_marker`: `None` when no transaction that wrote is open, else a horizon. On SQLite always `None`.
+  - `writers_finished(h: u64) -> Result<bool>`: whether every writer in flight at the horizon `h` has ended. On SQLite always `true`.
+  The writers are the transactions that hold a transaction id: those in the current snapshot's list (`txid_snapshot_xip`) and those holding a granted `transactionid` lock (the list alone misses the newest writer after an idle period, whose id is not below the snapshot's `xmax`). The set is cluster-wide: a writer in another database of the same cluster counts too, so a caller waits for it as well.
 - **New type.** `ChangeMarker { catalogue: u64, writes: u64 }` (`Clone`, `Copy`, `Debug`, `PartialEq`, `Eq`, `Default`).
-- **New `Store` method** (defaulted to `Error::Unsupported`; both stores implement it): `change_marker`.
-- **Public API.** Additions only: the type and the method, in `public-api.txt`.
+- **New `Store` methods** (defaulted to `Error::Unsupported`; both stores implement them): `change_marker`, `writers_in_flight` and `writers_finished`.
+- **Public API.** Additions only: the type and the three methods, in `public-api.txt`.
 
 ## 0.7.2
 
