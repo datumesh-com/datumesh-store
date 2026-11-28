@@ -386,6 +386,96 @@ fn the_marker_needs_no_rows_and_starts_somewhere(b: Backend) {
     assert_eq!(marker(&s), m, "an empty store answers, and answers the same");
 }
 
+
+// ---- derived counts and writers in flight (decided 28 Nov, after the second implementation) ----------------------
+
+/// `key_values.n_cells` is derived, not catalogue content: a refresh of the value counts moves neither counter (else
+/// the mesh's value counts and generic words would be due again after each refresh of their own).
+fn refreshing_the_value_counts_moves_neither_counter(b: Backend) {
+    let db = TestDb::migrated(b);
+    let s = db.store();
+    let owner = "rates.example.org/verse";
+    s.upsert_catalog(&[entry(owner, "d")]).unwrap();
+    let kv = KeyValue { value: "Gen".to_string(), label: "Genesis".to_string(), aliases: vec![] };
+    s.upsert_key_values(owner, "book", &[kv]).unwrap();
+    s.put_receipt(&stored_number_with("1.1", &day(1), &day(1))).unwrap();
+    after(&s, "refresh_value_counts", Some(false), Some(false), || {
+        s.refresh_value_counts().unwrap();
+    });
+    after(&s, "refresh_value_counts again", Some(false), Some(false), || {
+        s.refresh_value_counts().unwrap();
+    });
+}
+
+/// With every write committed and no transaction open, nothing is in flight.
+fn with_no_writer_open_nothing_is_in_flight(b: Backend) {
+    let db = TestDb::migrated(b);
+    let s = db.store();
+    s.upsert_catalog(&[entry("rates.example.org/a", "d")]).unwrap();
+    s.put_receipt(&stored_number_with("1.1", &day(1), &day(1))).unwrap();
+    let _ = marker(&s);
+    assert_eq!(s.writers_in_flight().unwrap(), None);
+}
+
+/// On PostgreSQL a writer whose transaction is open when the marker is read is in flight, and finished once it
+/// commits. A transaction that only read is not a writer. On SQLite the counters commit with the writer: `None` and
+/// `true` always.
+fn a_writer_open_when_the_marker_is_read_is_in_flight_until_it_ends(b: Backend) {
+    let db = TestDb::migrated(b);
+    let s = db.store();
+    s.upsert_catalog(&[entry("rates.example.org/a", "d")]).unwrap();
+    if b == Backend::Sqlite {
+        assert_eq!(s.writers_in_flight().unwrap(), None);
+        assert!(s.writers_finished(0).unwrap() && s.writers_finished(u64::MAX).unwrap());
+        return;
+    }
+    let mut reader = db.pg().client();
+    reader.batch_execute("BEGIN; SELECT count(*) FROM catalog_entries;").unwrap();
+    let _ = marker(&s);
+    assert_eq!(s.writers_in_flight().unwrap(), None, "a transaction that only read is not in flight");
+    reader.batch_execute("ROLLBACK").unwrap();
+
+    let mut open = db.pg().client();
+    open.batch_execute("BEGIN; UPDATE catalog_entries SET description = 'open' WHERE name = 'rates.example.org/a';")
+        .unwrap();
+    let _ = marker(&s);
+    let h = s.writers_in_flight().unwrap().expect("the open writer is in flight");
+    assert!(!s.writers_finished(h).unwrap(), "the open writer has not finished");
+    open.batch_execute("COMMIT").unwrap();
+    assert!(s.writers_finished(h).unwrap(), "the writer committed: finished");
+    let _ = marker(&s);
+    assert_eq!(s.writers_in_flight().unwrap(), None);
+
+    // a rollback ends a writer too
+    open.batch_execute("BEGIN; UPDATE catalog_entries SET description = 'gone' WHERE name = 'rates.example.org/a';")
+        .unwrap();
+    let h = s.writers_in_flight().unwrap().expect("in flight");
+    open.batch_execute("ROLLBACK").unwrap();
+    assert!(s.writers_finished(h).unwrap(), "a rolled-back writer has finished");
+}
+
+/// On PostgreSQL the marker's triggers run after their statement (decided 28 Nov): a statement that wrote rows has a
+/// transaction id before it moves a counter, so a writer counted in the marker is always in flight or committed.
+fn the_marker_triggers_run_after_the_statement(b: Backend) {
+    if b == Backend::Sqlite {
+        return;
+    }
+    let db = TestDb::migrated(b);
+    let mut c = db.pg().client();
+    let rows = c
+        .query(
+            "SELECT trigger_name, action_timing, action_orientation FROM information_schema.triggers \
+              WHERE trigger_name LIKE '%change_marker%'",
+            &[],
+        )
+        .unwrap();
+    assert!(rows.len() >= 11, "the marker's triggers: {}", rows.len());
+    for r in rows {
+        let (n, t, o): (String, String, String) = (r.get(0), r.get(1), r.get(2));
+        assert_eq!((t.as_str(), o.as_str()), ("AFTER", "STATEMENT"), "{n}");
+    }
+}
+
 backends!(
     migration_20_and_16_are_the_last_and_additive,
     the_migration_applies_on_a_store_with_rows,
@@ -397,4 +487,8 @@ backends!(
     the_marker_needs_no_rows_and_starts_somewhere,
     a_cell_writer_in_an_open_transaction_blocks_no_other_writer,
     a_catalogue_writer_in_an_open_transaction_blocks_no_other_writer,
+    refreshing_the_value_counts_moves_neither_counter,
+    with_no_writer_open_nothing_is_in_flight,
+    a_writer_open_when_the_marker_is_read_is_in_flight_until_it_ends,
+    the_marker_triggers_run_after_the_statement,
 );

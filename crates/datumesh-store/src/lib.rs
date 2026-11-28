@@ -1650,6 +1650,20 @@ pub trait Store: Resolver + sealed::Sealed {
     fn change_marker(&self) -> Result<ChangeMarker> {
         Err(Error::Unsupported("the change marker needs a store of 0.7.3".into()))
     }
+    /// The writers in flight, read right after [`Store::change_marker`] and in a later statement (CONTRACT-patch-0.6.1,
+    /// decided 28 Nov after the second implementation): `None` when no transaction that wrote is open, else a horizon
+    /// to pass to [`Store::writers_finished`]. A change of a writer open when the marker was read may be counted in the
+    /// marker and not yet visible; the caller works once more when those writers have finished. On SQLite always
+    /// `None` (the counters commit with the writer). Since 0.7.3.
+    fn writers_in_flight(&self) -> Result<Option<u64>> {
+        Err(Error::Unsupported("the writers in flight need a store of 0.7.3".into()))
+    }
+    /// Whether every writer in flight at the horizon `h` (of [`Store::writers_in_flight`]) has ended. On SQLite always
+    /// `true`. Since 0.7.3.
+    fn writers_finished(&self, h: u64) -> Result<bool> {
+        let _ = h;
+        Err(Error::Unsupported("the writers in flight need a store of 0.7.3".into()))
+    }
 }
 
 /// The store's change marker ([`Store::change_marker`]): counters that only increase, each moved by its kind of write.
