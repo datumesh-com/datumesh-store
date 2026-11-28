@@ -2741,6 +2741,15 @@ impl Store for PgStore {
         })
     }
 
+    fn change_marker(&self) -> Result<crate::ChangeMarker> {
+        self.run("change_marker", |c| {
+            let row = c.client.query_one("SELECT catalogue, writes FROM change_marker WHERE id = 1", &[]).db()?;
+            let catalogue: i64 = row.try_get(0).db()?;
+            let writes: i64 = row.try_get(1).db()?;
+            Ok(crate::ChangeMarker { catalogue: catalogue as u64, writes: writes as u64 })
+        })
+    }
+
     fn put_listed_host(&self, h: &ListedHost) -> Result<bool> {
         check_listed_host(h)?;
         self.run("put_listed_host", |c| {

@@ -218,6 +218,20 @@ impl<'a> core::fmt::Debug for datumesh_store::CellWrite<'a>
 pub fn datumesh_store::CellWrite<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Copy for datumesh_store::CellWrite<'a>
 impl<'a> core::marker::StructuralPartialEq for datumesh_store::CellWrite<'a>
+pub struct datumesh_store::ChangeMarker
+pub datumesh_store::ChangeMarker::catalogue: u64
+pub datumesh_store::ChangeMarker::writes: u64
+impl core::clone::Clone for datumesh_store::ChangeMarker
+pub fn datumesh_store::ChangeMarker::clone(&self) -> Self
+impl core::cmp::Eq for datumesh_store::ChangeMarker
+impl core::cmp::PartialEq for datumesh_store::ChangeMarker
+pub fn datumesh_store::ChangeMarker::eq(&self, &Self) -> bool
+impl core::default::Default for datumesh_store::ChangeMarker
+pub fn datumesh_store::ChangeMarker::default() -> Self
+impl core::fmt::Debug for datumesh_store::ChangeMarker
+pub fn datumesh_store::ChangeMarker::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for datumesh_store::ChangeMarker
+impl core::marker::StructuralPartialEq for datumesh_store::ChangeMarker
 #[non_exhaustive] pub struct datumesh_store::ClassBinding
 pub datumesh_store::ClassBinding::class_hash: alloc::string::String
 pub datumesh_store::ClassBinding::tx: alloc::string::String
@@ -430,6 +444,7 @@ pub fn datumesh_store::PgStore::catalog_entry_ext(&self, datumesh_store::Catalog
 pub fn datumesh_store::PgStore::catalog_summary(&self) -> datumesh_store::Result<datumesh_store::Summary>
 pub fn datumesh_store::PgStore::cell_count(&self, &str, &str, &str) -> datumesh_store::Result<u64>
 pub fn datumesh_store::PgStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn datumesh_store::PgStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::PgStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
 pub fn datumesh_store::PgStore::class_names_bound_to(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::close_binding(&self, &str, &str) -> datumesh_store::Result<()>
@@ -623,6 +638,7 @@ pub fn datumesh_store::SqliteStore::catalog_entry_ext(&self, datumesh_store::Cat
 pub fn datumesh_store::SqliteStore::catalog_summary(&self) -> datumesh_store::Result<datumesh_store::Summary>
 pub fn datumesh_store::SqliteStore::cell_count(&self, &str, &str, &str) -> datumesh_store::Result<u64>
 pub fn datumesh_store::SqliteStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn datumesh_store::SqliteStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::SqliteStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
 pub fn datumesh_store::SqliteStore::class_names_bound_to(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::close_binding(&self, &str, &str) -> datumesh_store::Result<()>
@@ -816,6 +832,7 @@ pub fn datumesh_store::Store::catalog_entry_ext(&self, datumesh_store::CatalogKi
 pub fn datumesh_store::Store::catalog_summary(&self) -> datumesh_store::Result<datumesh_store::Summary>
 pub fn datumesh_store::Store::cell_count(&self, &str, &str, &str) -> datumesh_store::Result<u64>
 pub fn datumesh_store::Store::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn datumesh_store::Store::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::Store::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
 pub fn datumesh_store::Store::class_names_bound_to(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::Store::close_binding(&self, &str, &str) -> datumesh_store::Result<()>
@@ -929,6 +946,7 @@ pub fn datumesh_store::PgStore::catalog_entry_ext(&self, datumesh_store::Catalog
 pub fn datumesh_store::PgStore::catalog_summary(&self) -> datumesh_store::Result<datumesh_store::Summary>
 pub fn datumesh_store::PgStore::cell_count(&self, &str, &str, &str) -> datumesh_store::Result<u64>
 pub fn datumesh_store::PgStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn datumesh_store::PgStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::PgStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
 pub fn datumesh_store::PgStore::class_names_bound_to(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::close_binding(&self, &str, &str) -> datumesh_store::Result<()>
@@ -1042,6 +1060,7 @@ pub fn datumesh_store::SqliteStore::catalog_entry_ext(&self, datumesh_store::Cat
 pub fn datumesh_store::SqliteStore::catalog_summary(&self) -> datumesh_store::Result<datumesh_store::Summary>
 pub fn datumesh_store::SqliteStore::cell_count(&self, &str, &str, &str) -> datumesh_store::Result<u64>
 pub fn datumesh_store::SqliteStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn datumesh_store::SqliteStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::SqliteStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
 pub fn datumesh_store::SqliteStore::class_names_bound_to(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::close_binding(&self, &str, &str) -> datumesh_store::Result<()>

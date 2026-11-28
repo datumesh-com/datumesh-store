@@ -2,6 +2,15 @@
 
 All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
+## 0.7.3
+
+Patch: the change marker (CONTRACT-patch-0.6.1 item 6; decided 28 Nov). Additive, with migrations 20 (PostgreSQL) and 16 (SQLite), which add one table and triggers and change no stored row. A store at 0.7.3 requires migration 20 / 16 before the marker call; the calls of 0.7.2 are unchanged.
+
+- **A change marker.** `Store::change_marker() -> Result<ChangeMarker>` reads two counters from one row, kept by triggers in the database: `catalogue` moves on any write to `catalog_entries`, `descriptors`, `listings`, `listed_hosts`, the name and class bindings and `key_values`; `writes` moves on any receipt, cell, version or computed version written. A cell, receipt or version write leaves `catalogue` as it is. Reads move neither. Writes by any connection or process of the database move them, since the triggers are in the database. A caller compares a marker with the one of its last run and works only when it moved.
+- **New type.** `ChangeMarker { catalogue: u64, writes: u64 }` (`Clone`, `Copy`, `Debug`, `PartialEq`, `Eq`, `Default`).
+- **New `Store` method** (defaulted to `Error::Unsupported`; both stores implement it): `change_marker`.
+- **Public API.** Additions only: the type and the method, in `public-api.txt`.
+
 ## 0.7.2
 
 Patch: the listing re-review's N1 (REVIEW-listing-060.md, "Re-review"; decided 27 Nov). Additive, with migrations 19 (PostgreSQL) and 15 (SQLite), which change no existing row. A store at 0.7.2 requires migration 19 / 15 before the clock calls; the listing calls of 0.7.0 are unchanged.

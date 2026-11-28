@@ -2739,6 +2739,17 @@ impl Store for SqliteStore {
         })
     }
 
+    fn change_marker(&self) -> Result<crate::ChangeMarker> {
+        self.run("change_marker", |c| {
+            let (catalogue, writes): (i64, i64) = c
+                .query_row("SELECT catalogue, writes FROM change_marker WHERE id = 1", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .db()?;
+            Ok(crate::ChangeMarker { catalogue: catalogue as u64, writes: writes as u64 })
+        })
+    }
+
     fn put_listed_host(&self, h: &ListedHost) -> Result<bool> {
         check_listed_host(h)?;
         self.write("put_listed_host", |c| {
