@@ -386,7 +386,6 @@ fn the_marker_needs_no_rows_and_starts_somewhere(b: Backend) {
     assert_eq!(marker(&s), m, "an empty store answers, and answers the same");
 }
 
-
 // ---- derived counts and writers in flight (decided 28 Nov, after the second implementation) ----------------------
 
 /// `key_values.n_cells` is derived, not catalogue content: a refresh of the value counts moves neither counter (else
