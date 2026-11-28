@@ -14,23 +14,21 @@ use crate::listings::{
 };
 use crate::pg_unstable::Connector;
 
-/// The writers in flight, as (smallest, largest) of their transaction ids, 64-bit (decided 28 Nov, third round).
-/// A writer is a transaction that holds a transaction id: the snapshot's list (`txid_snapshot_xip`) and the
-/// `transactionid` locks granted to every such transaction (a 32-bit id, mapped to the 64-bit id nearest the snapshot's
-/// `xmax`). The list alone misses a writer whose id is at or above `xmax` (the latest completed id plus one), which is
-/// the newest writer after an idle period.
+/// The writers in flight of this database, as (smallest, largest) of their transaction ids, 64-bit (decided 28 Nov,
+/// fourth round). A writer is a transaction of this database that holds a granted `transactionid` lock (its own id,
+/// held while it runs); a 32-bit id is mapped to the 64-bit id nearest the snapshot's `xmax`. Writers of other
+/// databases do not count. The snapshot's list is not used: it misses a writer whose id is at or above `xmax`.
 const OPEN_WRITERS: &str = r#"
-WITH s AS (SELECT txid_current_snapshot() AS snap),
-b AS (SELECT txid_snapshot_xmax(snap) AS xmax FROM s),
-holders AS (
+WITH b AS (SELECT txid_snapshot_xmax(txid_current_snapshot()) AS xmax),
+here AS (SELECT datid FROM pg_stat_activity WHERE pid = pg_backend_pid()),
+open_xids AS (
   SELECT b.xmax + ((((l.transactionid::text::bigint - (b.xmax % 4294967296)) + 2147483648) % 4294967296
                      + 4294967296) % 4294967296 - 2147483648) AS xid
-    FROM pg_locks l CROSS JOIN b
+    FROM pg_locks l
+    JOIN pg_stat_activity a ON a.pid = l.pid
+    CROSS JOIN b
    WHERE l.locktype = 'transactionid' AND l.granted
-),
-open_xids AS (
-  SELECT v AS xid FROM s CROSS JOIN LATERAL txid_snapshot_xip(s.snap) AS v
-  UNION ALL SELECT xid FROM holders
+     AND a.datid = (SELECT datid FROM here)
 )
 SELECT min(xid), max(xid) FROM open_xids
 "#;
