@@ -1682,10 +1682,12 @@ pub trait Store: Resolver + sealed::Sealed {
         Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
     }
 
-    /// The lineage check of the computed version (`cell_id`, `tx`, `asof`), or `None` when it has none (a version
-    /// made before migration 21, or by [`Store::put_computed`]). One statement. Since 0.7.4.
-    fn held_check(&self, cell_id: &str, tx: &str, asof: &str) -> Result<Option<CheckRow>> {
-        let _ = (cell_id, tx, asof);
+    /// The computed version answering the cell as of `asof` (the rule of `computed_asof`) and its lineage check, in
+    /// one statement, so that a held read is two statements (this, then [`Store::high_water`]). `None` when the cell
+    /// has no computed version as of `asof`; the check is `None` when the version has none (a version made before
+    /// migration 21, or by [`Store::put_computed`]; judged by the walk). Since 0.7.4.
+    fn held_check(&self, cell_id: &str, asof: &str) -> Result<Option<(Version, Option<CheckRow>)>> {
+        let _ = (cell_id, asof);
         Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
     }
 
@@ -1702,7 +1704,14 @@ pub trait Store: Resolver + sealed::Sealed {
     /// Records that the computed version (`cell_id`, `tx`, `asof`) was found fresh at `checked_seq` and
     /// `checked_recorded` (a recheck moves its check; the version's born values stay). One statement; it writes
     /// no row, only moves the check of a row that exists. Since 0.7.4.
-    fn record_checked(&self, cell_id: &str, tx: &str, asof: &str, checked_seq: i64, checked_recorded: &str) -> Result<()> {
+    fn record_checked(
+        &self,
+        cell_id: &str,
+        tx: &str,
+        asof: &str,
+        checked_seq: i64,
+        checked_recorded: &str,
+    ) -> Result<()> {
         let _ = (cell_id, tx, asof, checked_seq, checked_recorded);
         Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
     }
