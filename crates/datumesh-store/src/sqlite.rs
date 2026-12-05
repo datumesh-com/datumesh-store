@@ -611,6 +611,160 @@ fn get_bytes(c: &Connection, q: L, key: &str) -> Result<Option<Vec<u8>>> {
     c.prepare_cached(q.sql()).db()?.query_row([key], |r| r.get(0)).optional().db()
 }
 
+/// The binding's recording (migration 17, `binding_records`): its signed tx and the instant it was recorded at, as a
+/// version is (the greater of the tx and the store's recording clock, or the tx with no clock).
+fn record_binding(c: &Connection, fn_name: &str, tx: &str, clock: Option<&crate::pool::ClockRef>) -> Result<()> {
+    // A store on an older schema has no binding_records: its bindings are backfilled by migration 17 when it gets it.
+    let has: i64 = c
+        .query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'binding_records'", [], |r| {
+            r.get(0)
+        })
+        .db()?;
+    if has == 0 {
+        return Ok(());
+    }
+    let recorded = crate::recorded_at(clock.map(|c| &c.0), tx);
+    c.prepare_cached("INSERT INTO binding_records (fn_name, tx, recorded) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING")
+        .db()?
+        .execute(rusqlite::params![fn_name, tx, recorded])
+        .db()?;
+    Ok(())
+}
+
+/// The computed version at `tx` (as put_computed makes it) and, with `check`, its lineage check, in the caller's write
+/// transaction. Returns the receipt's asof.
+fn put_computed_on(
+    c: &Connection,
+    cell_id: &str,
+    tx: &str,
+    receipt_hash: &str,
+    check: Option<(&crate::Lineage, i64, &str)>,
+) -> Result<String> {
+    let meta: Option<(String, String, String, bool)> = c
+        .prepare_cached(L::ReceiptMeta.sql())
+        .db()?
+        .query_row([receipt_hash], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .optional()
+        .db()?;
+    let Some((r_cell, r_tx, asof, withdrawn)) = meta else {
+        return Err(Error::NotFound { what: "receipt", key: receipt_hash.to_string() });
+    };
+    // A computed version states a value: a withdrawal is refused (0.6.0).
+    if withdrawn {
+        return Err(Error::Invalid(datumesh_core::Error::new(
+            ErrorCode::Schema,
+            "$",
+            "a withdrawal is not the receipt of a computed version",
+        )));
+    }
+    if r_cell != cell_id {
+        return Err(Error::Mismatch { what: "cell_id", expected: cell_id.to_string(), found: r_cell });
+    }
+    if r_tx != tx {
+        return Err(Error::Mismatch { what: "tx", expected: tx.to_string(), found: r_tx });
+    }
+    let stored: Option<String> = c
+        .prepare_cached(L::ComputedGet.sql())
+        .db()?
+        .query_row([cell_id, tx, asof.as_str()], |r| r.get(0))
+        .optional()
+        .db()?;
+    match stored {
+        Some(h) if h == receipt_hash => {}
+        Some(_) => return Err(Error::Conflict { hash: receipt_hash.to_string() }),
+        None => {
+            exec(c, L::ComputedPut, rusqlite::params![cell_id, tx, asof, receipt_hash])?;
+        }
+    }
+    if let Some((lineage, born_seq, born_recorded)) = check {
+        insert_check(c, cell_id, tx, &asof, receipt_hash, lineage, born_seq, born_recorded)?;
+    }
+    Ok(asof)
+}
+
+/// Lists are kept as newline-separated texts (see migration 17 of the SQLite backend).
+fn join_list(v: &[String]) -> String {
+    v.join("\n")
+}
+
+fn split_list(s: &str) -> Vec<String> {
+    if s.is_empty() {
+        Vec::new()
+    } else {
+        s.split('\n').map(str::to_string).collect()
+    }
+}
+
+/// The lineage check of a computed version (migration 17 of the SQLite backend), written if absent.
+#[allow(clippy::too_many_arguments)]
+fn insert_check(
+    c: &Connection,
+    cell_id: &str,
+    tx: &str,
+    asof: &str,
+    receipt_hash: &str,
+    lineage: &crate::Lineage,
+    born_seq: i64,
+    born_recorded: &str,
+) -> Result<()> {
+    c.prepare_cached(
+        "INSERT INTO computed_checks (cell_id, tx, asof, receipt_hash, fns, names, name_fns, hosts, input_licences,
+            born_seq, born_recorded, checked_seq, checked_recorded)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?10, ?11)
+         ON CONFLICT DO NOTHING",
+    )
+    .db()?
+    .execute(rusqlite::params![
+        cell_id,
+        tx,
+        asof,
+        receipt_hash,
+        join_list(&lineage.fns),
+        join_list(&lineage.names),
+        join_list(&lineage.name_fns),
+        join_list(&lineage.hosts),
+        join_list(&lineage.input_licences),
+        born_seq,
+        born_recorded,
+    ])
+    .db()?;
+    Ok(())
+}
+
+/// Whether the store's schema has `function_marks` (migration 17 of the SQLite backend).
+fn has_marks(c: &Connection) -> Result<bool> {
+    let n: i64 = c
+        .query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'function_marks'", [], |r| {
+            r.get(0)
+        })
+        .db()?;
+    Ok(n == 1)
+}
+
+/// The function mark of the version of `cell_id` recorded at `recorded` with order number `seq` (see
+/// `function_marks`): the function's prefix maximum from that instant on, raised by it. Inserted or kept in the
+/// caller's write transaction.
+fn mark_version(c: &Connection, cell_id: &str, recorded: &str, seq: i64) -> Result<()> {
+    c.prepare_cached(
+        "INSERT INTO function_marks (fn_hash, recorded, seq_upto)
+         SELECT c.fn_hash, ?2, max(?3, coalesce((SELECT m.seq_upto FROM function_marks m
+                    WHERE m.fn_hash = c.fn_hash AND m.recorded < ?2 ORDER BY m.recorded DESC LIMIT 1), 0))
+           FROM cells c WHERE c.cell_id = ?1 AND true
+         ON CONFLICT (fn_hash, recorded) DO UPDATE SET seq_upto = max(function_marks.seq_upto, excluded.seq_upto)",
+    )
+    .db()?
+    .execute(rusqlite::params![cell_id, recorded, seq])
+    .db()?;
+    c.prepare_cached(
+        "UPDATE function_marks SET seq_upto = max(seq_upto, ?3)
+          WHERE fn_hash = (SELECT fn_hash FROM cells WHERE cell_id = ?1) AND recorded > ?2 AND seq_upto < ?3",
+    )
+    .db()?
+    .execute(rusqlite::params![cell_id, recorded, seq])
+    .db()?;
+    Ok(())
+}
+
 fn get_strings(c: &Connection, q: L, key: &str) -> Result<Vec<String>> {
     let mut st = c.prepare_cached(q.sql()).db()?;
     let rows = st.query_map([key], |r| r.get(0)).db()?;
@@ -1309,6 +1463,12 @@ impl Store for SqliteStore {
             }
             if has {
                 exec(c, L::VersionPut, rusqlite::params![cell_id, tx, receipt_hash, recorded])?;
+                if has_marks(c)? {
+                    let seq: i64 = c
+                        .query_row("SELECT seq FROM versions WHERE rowid = last_insert_rowid()", [], |r| r.get(0))
+                        .db()?;
+                    mark_version(c, cell_id, &recorded, seq)?;
+                }
             } else {
                 exec(c, L::VersionPutLegacy, rusqlite::params![cell_id, tx, receipt_hash])?;
             }
@@ -1438,6 +1598,7 @@ impl Store for SqliteStore {
                 }
             }
             exec(c, L::NamePut, rusqlite::params![fn_name, tx, fn_hash])?;
+            record_binding(c, fn_name, tx, self.options.recording_clock.as_ref())?;
             Ok(())
         })?;
         tracing::debug!(target: "datumesh_store", fn_name, fn_hash, tx, "bind_name");
@@ -1551,6 +1712,7 @@ impl Store for SqliteStore {
             exec(c, L::ClassBindingPut, rusqlite::params![class_name, tx, class_hash])?;
             for ((_, h), name) in own.iter().zip(&own_names) {
                 exec(c, L::NamePut, rusqlite::params![name.as_str(), tx, h.as_str()])?;
+                record_binding(c, name.as_str(), tx, self.options.recording_clock.as_ref())?;
             }
             Ok(())
         })?;
@@ -1585,12 +1747,14 @@ impl Store for SqliteStore {
                 exec(c, L::ClassBindingClose, rusqlite::params![name, at])?;
                 for m in &closing {
                     exec(c, L::NameClose, rusqlite::params![m, at])?;
+                    record_binding(c, m, at, self.options.recording_clock.as_ref())?;
                 }
             } else {
                 let (tx, fn_hash) = latest_binding_row(c, L::NameLatestRow, name)?.ok_or_else(|| unbound(name))?;
                 fn_hash.ok_or_else(|| unbound(name))?;
                 later_than("name", name, at, &tx)?;
                 exec(c, L::NameClose, rusqlite::params![name, at])?;
+                record_binding(c, name, at, self.options.recording_clock.as_ref())?;
             }
             Ok(())
         })?;
@@ -1646,47 +1810,188 @@ impl Store for SqliteStore {
         check_hex(cell_id, 64, "cell_id")?;
         check_instant(tx, "tx")?;
         check_hex(receipt_hash, 64, "receipt_hash")?;
-        let asof = self.write("put_computed", |c| {
-            let meta: Option<(String, String, String, bool)> = c
-                .prepare_cached(L::ReceiptMeta.sql())
-                .db()?
-                .query_row([receipt_hash], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-                .optional()
-                .db()?;
-            let Some((r_cell, r_tx, asof, withdrawn)) = meta else {
-                return Err(Error::NotFound { what: "receipt", key: receipt_hash.to_string() });
-            };
-            // A computed version states a value: a withdrawal is refused (0.6.0).
-            if withdrawn {
-                return Err(Error::Invalid(datumesh_core::Error::new(
-                    ErrorCode::Schema,
-                    "$",
-                    "a withdrawal is not the receipt of a computed version",
-                )));
-            }
-            if r_cell != cell_id {
-                return Err(Error::Mismatch { what: "cell_id", expected: cell_id.to_string(), found: r_cell });
-            }
-            if r_tx != tx {
-                return Err(Error::Mismatch { what: "tx", expected: tx.to_string(), found: r_tx });
-            }
-            let stored: Option<String> = c
-                .prepare_cached(L::ComputedGet.sql())
-                .db()?
-                .query_row([cell_id, tx, asof.as_str()], |r| r.get(0))
-                .optional()
-                .db()?;
-            match stored {
-                Some(h) if h == receipt_hash => {}
-                Some(_) => return Err(Error::Conflict { hash: receipt_hash.to_string() }),
-                None => {
-                    exec(c, L::ComputedPut, rusqlite::params![cell_id, tx, asof, receipt_hash])?;
-                }
-            }
-            Ok(asof)
-        })?;
+        let asof = self.write("put_computed", |c| put_computed_on(c, cell_id, tx, receipt_hash, None))?;
         tracing::debug!(target: "datumesh_store", cell_id, tx, asof, receipt_hash, "put_computed");
         Ok(())
+    }
+
+    fn put_computed_checked(
+        &self,
+        cell_id: &str,
+        tx: &str,
+        receipt_hash: &str,
+        check: &crate::Lineage,
+        born: (i64, &str),
+    ) -> Result<()> {
+        check_hex(cell_id, 64, "cell_id")?;
+        check_instant(tx, "tx")?;
+        check_hex(receipt_hash, 64, "receipt_hash")?;
+        check_instant(born.1, "born_recorded")?;
+        if check.names.len() != check.name_fns.len() {
+            return Err(Error::Invalid(datumesh_core::Error::new(
+                ErrorCode::Schema,
+                "$",
+                "a lineage's names and their functions differ in number",
+            )));
+        }
+        self.write("put_computed_checked", |c| {
+            put_computed_on(c, cell_id, tx, receipt_hash, Some((check, born.0, born.1))).map(|_| ())
+        })
+    }
+
+    fn held_check(&self, cell_id: &str, asof: &str) -> Result<Option<(crate::Version, Option<crate::CheckRow>)>> {
+        check_hex(cell_id, 64, "cell_id")?;
+        check_instant(asof, "asof")?;
+        self.run("held_check", |c| {
+            let row = c
+                .prepare_cached(
+                    "SELECT cv.tx, cv.receipt_hash, cv.asof, k.fns, k.names, k.name_fns, k.hosts, k.input_licences,
+                        k.born_seq, k.born_recorded, k.checked_seq, k.checked_recorded
+                     FROM (SELECT tx, receipt_hash, asof FROM computed_versions
+                            WHERE cell_id = ?1 AND asof <= ?2 ORDER BY asof DESC, tx DESC LIMIT 1) cv
+                     LEFT JOIN computed_checks k ON k.cell_id = ?1 AND k.tx = cv.tx AND k.asof = cv.asof",
+                )
+                .db()?
+                .query_row(rusqlite::params![cell_id, asof], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, Option<String>>(5)?,
+                        r.get::<_, Option<String>>(6)?,
+                        r.get::<_, Option<String>>(7)?,
+                        r.get::<_, Option<i64>>(8)?,
+                        r.get::<_, Option<String>>(9)?,
+                        r.get::<_, Option<i64>>(10)?,
+                        r.get::<_, Option<String>>(11)?,
+                    ))
+                })
+                .optional()
+                .db()?;
+            let Some((tx, receipt_hash, cv_asof, fns, names, name_fns, hosts, lic, bs, br, cs, cr)) = row else {
+                return Ok(None);
+            };
+            let version = crate::Version {
+                cell_id: cell_id.to_string(),
+                tx: tx.clone(),
+                receipt_hash,
+                asof: cv_asof,
+                withdrawn: false,
+                recorded: tx,
+                seq: 0,
+            };
+            let check = match (bs, br, cs, cr) {
+                (Some(born_seq), Some(born_recorded), Some(checked_seq), Some(checked_recorded)) => {
+                    Some(crate::CheckRow {
+                        lineage: crate::Lineage {
+                            fns: split_list(&fns.unwrap_or_default()),
+                            names: split_list(&names.unwrap_or_default()),
+                            name_fns: split_list(&name_fns.unwrap_or_default()),
+                            hosts: split_list(&hosts.unwrap_or_default()),
+                            input_licences: split_list(&lic.unwrap_or_default()),
+                        },
+                        born_seq,
+                        born_recorded,
+                        checked_seq,
+                        checked_recorded,
+                    })
+                }
+                _ => None,
+            };
+            Ok(Some((version, check)))
+        })
+    }
+
+    fn high_water(&self, lineage: &crate::Lineage, asof: Option<&str>) -> Result<crate::HighWater> {
+        self.run("high_water", |c| {
+            let mut hw = crate::HighWater::default();
+            for f in &lineage.fns {
+                match asof {
+                    None => {
+                        let s: i64 = c
+                            .prepare_cached("SELECT coalesce((SELECT seq FROM function_seqs WHERE fn_hash = ?1), 0)")
+                            .db()?
+                            .query_row([f], |r| r.get(0))
+                            .db()?;
+                        hw.fn_seq = hw.fn_seq.max(s);
+                    }
+                    Some(t) => {
+                        let m: Option<(i64, String)> = c
+                            .prepare_cached(
+                                "SELECT seq_upto, recorded FROM function_marks WHERE fn_hash = ?1 AND recorded <= ?2
+                                 ORDER BY recorded DESC LIMIT 1",
+                            )
+                            .db()?
+                            .query_row(rusqlite::params![f, t], |r| Ok((r.get(0)?, r.get(1)?)))
+                            .optional()
+                            .db()?;
+                        if let Some((s, r)) = m {
+                            hw.fn_seq = hw.fn_seq.max(s);
+                            if r > hw.fn_recorded {
+                                hw.fn_recorded = r;
+                            }
+                        }
+                    }
+                }
+            }
+            for n in &lineage.names {
+                let tx: Option<String> = c
+                    .prepare_cached(
+                        "SELECT max(recorded) FROM binding_records WHERE fn_name = ?1 AND (?2 IS NULL OR recorded <= ?2)",
+                    )
+                    .db()?
+                    .query_row(rusqlite::params![n, asof], |r| r.get(0))
+                    .db()?;
+                if let Some(tx) = tx {
+                    if tx > hw.name_tx {
+                        hw.name_tx = tx;
+                    }
+                }
+            }
+            for h in &lineage.hosts {
+                let v: Option<String> = c
+                    .prepare_cached("SELECT max(validated_at) FROM namespaces WHERE host = ?1")
+                    .db()?
+                    .query_row([h], |r| r.get(0))
+                    .db()?;
+                if let Some(v) = v {
+                    if v > hw.host_at {
+                        hw.host_at = v;
+                    }
+                }
+            }
+            Ok(hw)
+        })
+    }
+
+    fn record_checked(
+        &self,
+        cell_id: &str,
+        tx: &str,
+        asof: &str,
+        checked_seq: i64,
+        checked_recorded: &str,
+    ) -> Result<()> {
+        check_instant(checked_recorded, "checked_recorded")?;
+        self.write("record_checked", |c| {
+            c.prepare_cached(
+                "UPDATE computed_checks SET checked_seq = max(checked_seq, ?4), checked_recorded = max(checked_recorded, ?5)
+                  WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3",
+            )
+            .db()?
+            .execute(rusqlite::params![cell_id, tx, asof, checked_seq, checked_recorded])
+            .db()?;
+            Ok(())
+        })
+    }
+
+    fn seq_horizon(&self) -> Result<i64> {
+        // One writer at a time: every committed version's order number is at or below the highest one.
+        self.run("seq_horizon", |c| {
+            c.prepare_cached("SELECT coalesce(max(seq), 0) FROM versions").db()?.query_row([], |r| r.get(0)).db()
+        })
     }
 
     fn computed_asof(&self, cell_id: &str, asof: &str) -> Result<Option<Version>> {
