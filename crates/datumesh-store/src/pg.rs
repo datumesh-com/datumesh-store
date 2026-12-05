@@ -2775,6 +2775,152 @@ impl Store for PgStore {
         })
     }
 
+    fn put_computed_checked(
+        &self,
+        cell_id: &str,
+        tx: &str,
+        receipt_hash: &str,
+        check: &crate::Lineage,
+        born: (i64, &str),
+    ) -> Result<()> {
+        check_hex(cell_id, 64, "cell_id")?;
+        check_instant(tx, "tx")?;
+        check_hex(receipt_hash, 64, "receipt_hash")?;
+        check_instant(born.1, "born_recorded")?;
+        if check.names.len() != check.name_fns.len() {
+            return Err(Error::Invalid(datumesh_core::Error::new(
+                ErrorCode::Schema,
+                "$",
+                "a lineage's names and their functions differ in number",
+            )));
+        }
+        // The version first, with its own checks and its conflicts as before; then its check. A version
+        // whose check is missing (a failure between the two) is judged by the walk, as a version made
+        // before migration 21 is.
+        self.put_computed(cell_id, tx, receipt_hash)?;
+        self.run("put_computed_checked", |c| {
+            let asof: String = c
+                .client
+                .query_one("SELECT asof FROM receipts WHERE hash = $1", &[&receipt_hash])
+                .db()?
+                .try_get(0)
+                .db()?;
+            c.client
+                .execute(
+                    "INSERT INTO computed_checks (cell_id, tx, asof, receipt_hash, fns, names, name_fns, hosts,
+                        input_licences, born_seq, born_recorded, checked_seq, checked_recorded)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $10, $11)
+                     ON CONFLICT DO NOTHING",
+                    &[
+                        &cell_id,
+                        &tx,
+                        &asof,
+                        &receipt_hash,
+                        &check.fns,
+                        &check.names,
+                        &check.name_fns,
+                        &check.hosts,
+                        &check.input_licences,
+                        &born.0,
+                        &born.1,
+                    ],
+                )
+                .db()?;
+            Ok(())
+        })
+    }
+
+    fn held_check(&self, cell_id: &str, tx: &str, asof: &str) -> Result<Option<crate::CheckRow>> {
+        self.run("held_check", |c| {
+            let row = c
+                .client
+                .query_opt(
+                    "SELECT fns, names, name_fns, hosts, input_licences, born_seq, born_recorded,
+                        checked_seq, checked_recorded
+                     FROM computed_checks WHERE cell_id = $1 AND tx = $2 AND asof = $3",
+                    &[&cell_id, &tx, &asof],
+                )
+                .db()?;
+            let Some(row) = row else { return Ok(None) };
+            Ok(Some(crate::CheckRow {
+                lineage: crate::Lineage {
+                    fns: row.try_get(0).db()?,
+                    names: row.try_get(1).db()?,
+                    name_fns: row.try_get(2).db()?,
+                    hosts: row.try_get(3).db()?,
+                    input_licences: row.try_get(4).db()?,
+                },
+                born_seq: row.try_get(5).db()?,
+                born_recorded: row.try_get(6).db()?,
+                checked_seq: row.try_get(7).db()?,
+                checked_recorded: row.try_get(8).db()?,
+            }))
+        })
+    }
+
+    fn high_water(&self, lineage: &crate::Lineage, asof: Option<&str>) -> Result<crate::HighWater> {
+        self.run("high_water", |c| {
+            let row = match asof {
+                None => c
+                    .client
+                    .query_one(
+                        "SELECT (SELECT coalesce(max(seq), 0) FROM function_seqs WHERE fn_hash = ANY($1)),
+                            '',
+                            (SELECT coalesce(max(tx), '') FROM name_bindings WHERE fn_name = ANY($2)),
+                            (SELECT coalesce(max(validated_at), '') FROM namespaces WHERE host = ANY($3))",
+                        &[&lineage.fns, &lineage.names, &lineage.hosts],
+                    )
+                    .db()?,
+                Some(t) => c
+                    .client
+                    .query_one(
+                        "SELECT (SELECT coalesce(max(v.seq), 0) FROM versions v JOIN cells c ON c.cell_id = v.cell_id
+                                  WHERE c.fn_hash = ANY($1) AND v.recorded <= ($4::text COLLATE \"C\")),
+                            (SELECT coalesce(max(v.recorded), '') FROM versions v JOIN cells c ON c.cell_id = v.cell_id
+                                  WHERE c.fn_hash = ANY($1) AND v.recorded <= ($4::text COLLATE \"C\")),
+                            (SELECT coalesce(max(tx), '') FROM name_bindings WHERE fn_name = ANY($2)
+                                  AND tx <= ($4::text COLLATE \"C\")),
+                            (SELECT coalesce(max(validated_at), '') FROM namespaces WHERE host = ANY($3))",
+                        &[&lineage.fns, &lineage.names, &lineage.hosts, &t],
+                    )
+                    .db()?,
+            };
+            Ok(crate::HighWater {
+                fn_seq: row.try_get(0).db()?,
+                fn_recorded: row.try_get(1).db()?,
+                name_tx: row.try_get(2).db()?,
+                host_at: row.try_get(3).db()?,
+            })
+        })
+    }
+
+    fn record_checked(&self, cell_id: &str, tx: &str, asof: &str, checked_seq: i64, checked_recorded: &str) -> Result<()> {
+        check_instant(checked_recorded, "checked_recorded")?;
+        self.run("record_checked", |c| {
+            c.client
+                .execute(
+                    "UPDATE computed_checks SET checked_seq = $4, checked_recorded = $5
+                     WHERE cell_id = $1 AND tx = $2 AND asof = $3",
+                    &[&cell_id, &tx, &asof, &checked_seq, &checked_recorded],
+                )
+                .db()?;
+            Ok(())
+        })
+    }
+
+    fn seq_horizon(&self) -> Result<i64> {
+        self.run("seq_horizon", |c| {
+            let open: Option<i64> = c.client.query_one(OPEN_WRITERS, &[]).db()?.try_get(1).db()?;
+            if open.is_some() {
+                return Ok(0);
+            }
+            let row = c.client.query_one("SELECT last_value, is_called FROM versions_seq", &[]).db()?;
+            let last: i64 = row.try_get(0).db()?;
+            let called: bool = row.try_get(1).db()?;
+            Ok(if called { last } else { last - 1 })
+        })
+    }
+
     fn change_marker(&self) -> Result<crate::ChangeMarker> {
         self.run("change_marker", |c| {
             // Each counter is a sequence (migration 20): last_value is O(1) and takes no lock.

@@ -1664,6 +1664,99 @@ pub trait Store: Resolver + sealed::Sealed {
         let _ = h;
         Err(Error::Unsupported("the writers in flight need a store of 0.7.3".into()))
     }
+
+    /// Makes a computed version, as [`Store::put_computed`] does, and its lineage check beside it (migration 21,
+    /// `computed_checks`): the stored functions, names and hosts the answer read, the direct inputs' licences, and
+    /// the order number and as-of instant of the computation (`born_seq`, `born_recorded`). The check starts as
+    /// born: `checked_seq = born_seq`, `checked_recorded = born_recorded`. Since 0.7.4. The default is
+    /// [`Error::Unsupported`]; the version is then not written by this method either.
+    fn put_computed_checked(
+        &self,
+        cell_id: &str,
+        tx: &str,
+        receipt_hash: &str,
+        check: &Lineage,
+        born: (i64, &str),
+    ) -> Result<()> {
+        let _ = (cell_id, tx, receipt_hash, check, born);
+        Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
+    }
+
+    /// The lineage check of the computed version (`cell_id`, `tx`, `asof`), or `None` when it has none (a version
+    /// made before migration 21, or by [`Store::put_computed`]). One statement. Since 0.7.4.
+    fn held_check(&self, cell_id: &str, tx: &str, asof: &str) -> Result<Option<CheckRow>> {
+        let _ = (cell_id, tx, asof);
+        Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
+    }
+
+    /// The high-water of a lineage: the highest order number of a version of its functions, the latest recording
+    /// among them, the latest binding of its names and the latest validation of its hosts' key documents. With
+    /// `asof` none, the current high-water (one read of the function sequence table, an O(1) probe per function);
+    /// with `asof` some instant, the versions recorded at or before it (`recorded` is then set), as the past
+    /// reads need. One statement. Since 0.7.4.
+    fn high_water(&self, lineage: &Lineage, asof: Option<&str>) -> Result<HighWater> {
+        let _ = (lineage, asof);
+        Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
+    }
+
+    /// Records that the computed version (`cell_id`, `tx`, `asof`) was found fresh at `checked_seq` and
+    /// `checked_recorded` (a recheck moves its check; the version's born values stay). One statement; it writes
+    /// no row, only moves the check of a row that exists. Since 0.7.4.
+    fn record_checked(&self, cell_id: &str, tx: &str, asof: &str, checked_seq: i64, checked_recorded: &str) -> Result<()> {
+        let _ = (cell_id, tx, asof, checked_seq, checked_recorded);
+        Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
+    }
+
+    /// An order number such that every version with a smaller one is committed: the highest version order number
+    /// assigned, when no writer is in flight (else 0, which a check never passes). One statement or two. Since 0.7.4.
+    fn seq_horizon(&self) -> Result<i64> {
+        Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
+    }
+}
+
+/// The lineage of a computed version, as written by [`Store::put_computed_checked`] (CONTRACT-freshness-walk
+/// section 2). Since 0.7.4.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lineage {
+    /// The stored functions (hashes) the answer read, transitively, sorted.
+    pub fns: Vec<String>,
+    /// The function names the answer resolved, transitively, and the function hash each resolved to (parallel
+    /// lists, sorted by name).
+    pub names: Vec<String>,
+    /// The function hash each of `names` resolved to.
+    pub name_fns: Vec<String>,
+    /// The publishing hosts of the stored cells read, sorted.
+    pub hosts: Vec<String>,
+    /// The licences of the answer's direct inputs, in the order the licence rule reads them.
+    pub input_licences: Vec<String>,
+}
+
+/// A computed version's lineage check, as stored ([`Store::held_check`]). Since 0.7.4.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckRow {
+    /// The lineage at the computation.
+    pub lineage: Lineage,
+    /// The order number the computation began at (every version below it was in the store then).
+    pub born_seq: i64,
+    /// The as-of instant the computation read at.
+    pub born_recorded: String,
+    /// The order number of the last check that found the version fresh (starts as `born_seq`).
+    pub checked_seq: i64,
+    /// The as-of instant of that check (starts as `born_recorded`).
+    pub checked_recorded: String,
+}
+
+/// The high-water of a lineage ([`Store::high_water`]). An empty string or 0 means none. Since 0.7.4.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HighWater {
+    /// The highest order number of a version of the lineage's functions (as of the instant, if given).
+    pub fn_seq: i64,
+    /// The latest recording among those versions; set only for an instant.
+    pub fn_recorded: String,
+    /// The latest transaction time of a binding of the lineage's names (as of the instant, if given).
+    pub name_tx: String,
+    /// The latest validation of the lineage's hosts' key documents.
+    pub host_at: String,
 }
 
 /// The store's change marker ([`Store::change_marker`]): counters that only increase, each moved by its kind of write.
