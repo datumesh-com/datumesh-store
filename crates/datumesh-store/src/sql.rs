@@ -464,7 +464,8 @@ statements! {
     VersionsPutManyLegacy = "INSERT INTO versions (cell_id, tx, tx_at, receipt_hash)
                        SELECT c, t, datumesh_instant(t), r FROM unnest($1::text[], $2::text[], $3::text[]) AS x(c, t, r)"
         => [TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY];
-    VersionPut = "INSERT INTO versions (cell_id, tx, tx_at, receipt_hash, recorded) VALUES ($1, $2, datumesh_instant($2), $3, $4)"
+    VersionPut = "INSERT INTO versions (cell_id, tx, tx_at, receipt_hash, recorded) VALUES ($1, $2, datumesh_instant($2), $3, $4)
+                  RETURNING seq"
         => [TEXT, TEXT, TEXT, TEXT];
     // The Resolver's evaluate of a stored function: the receipt of stored_asof's version.
     ValueAsof = "SELECT r.bytes FROM versions v JOIN receipts r ON r.hash = v.receipt_hash
@@ -736,6 +737,7 @@ statements! {
                          SELECT r, e FROM unnest($1::text[], $2::text[]) AS x(r, e) ON CONFLICT DO NOTHING"
         => [TEXT_ARRAY, TEXT_ARRAY];
     VersionsPutMany = "INSERT INTO versions (cell_id, tx, tx_at, receipt_hash, recorded)
-                       SELECT c, t, datumesh_instant(t), r, rec FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS x(c, t, r, rec)"
+                       SELECT c, t, datumesh_instant(t), r, rec FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS x(c, t, r, rec)
+                       RETURNING cell_id, recorded, seq"
         => [TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY];
 }

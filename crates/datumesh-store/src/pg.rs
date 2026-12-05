@@ -64,6 +64,8 @@ pub struct PgStore {
     clock: Option<crate::RecordingClock>,
     /// Set once the versions table is found to have the recorded column (migration 17).
     recorded_schema: std::sync::atomic::AtomicBool,
+    /// Whether the schema has the function marks (migration 21), cached once seen.
+    marks_schema: std::sync::atomic::AtomicBool,
     /// How long the barrier waits (PoolOptions::barrier_timeout).
     barrier_timeout: std::time::Duration,
 }
@@ -112,6 +114,7 @@ impl PgStore {
             vectors: false,
             clock: None,
             recorded_schema: std::sync::atomic::AtomicBool::new(false),
+            marks_schema: std::sync::atomic::AtomicBool::new(false),
             barrier_timeout: std::time::Duration::from_secs(5),
         };
         let vectors: bool = {
@@ -382,6 +385,19 @@ const VERSION_SEQ_LOCK: i64 = 7412030007;
 impl PgStore {
     /// Whether the versions table has the recorded column, cached once it is found (a store never goes
     /// back to an older schema; review item 6).
+    /// Whether the schema has `function_marks` (migration 21): a store on an older schema writes versions without them.
+    fn schema_has_marks(&self, c: &mut Conn) -> Result<bool> {
+        if self.marks_schema.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(true);
+        }
+        let has: bool =
+            c.client.query_one("SELECT to_regclass('function_marks') IS NOT NULL", &[]).db()?.try_get(0).db()?;
+        if has {
+            self.marks_schema.store(true, std::sync::atomic::Ordering::Release);
+        }
+        Ok(has)
+    }
+
     fn schema_has_recorded(&self, c: &mut Conn) -> Result<bool> {
         if self.recorded_schema.load(std::sync::atomic::Ordering::Acquire) {
             return Ok(true);
@@ -483,12 +499,139 @@ fn has_recorded(c: &mut Conn) -> Result<bool> {
     c.client.query_one(&st, &[]).db()?.try_get(0).db()
 }
 
+/// The function marks (migration 21, `function_marks`) of versions just inserted: for each function and recorded
+/// instant, the highest order number of its versions recorded at or before that instant. Each new mark starts from
+/// the mark before it; the marks after it take the new order numbers (an overestimate is safe: it only causes a
+/// recheck). Takes the transaction's lock order as the inserts did (the caller holds the version locks).
+fn mark_versions(t: &mut postgres::Transaction<'_>, rows: &[(String, String, i64)]) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let cells: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+    let recs: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+    let seqs: Vec<i64> = rows.iter().map(|r| r.2).collect();
+    t.execute(
+        r#"WITH nv AS (SELECT c.fn_hash AS f, x.r AS r, x.s AS s
+                         FROM unnest($1::text[], $2::text[], $3::bigint[]) AS x(c, r, s)
+                         JOIN cells c ON c.cell_id = x.c),
+                agg AS (SELECT f, r COLLATE "C" AS r, max(s) AS s FROM nv GROUP BY f, r),
+                pri AS (SELECT a.f, a.r, a.s,
+                               (SELECT m.seq_upto FROM function_marks m WHERE m.fn_hash = a.f AND m.recorded < a.r
+                                 ORDER BY m.recorded DESC LIMIT 1) AS p
+                          FROM agg a)
+           INSERT INTO function_marks (fn_hash, recorded, seq_upto)
+           SELECT f, r, greatest(coalesce(p, 0), s) FROM pri
+           ON CONFLICT (fn_hash, recorded) DO UPDATE SET seq_upto = greatest(function_marks.seq_upto, excluded.seq_upto)"#,
+        &[&cells, &recs, &seqs],
+    )
+    .db()?;
+    t.execute(
+        r#"WITH nv AS (SELECT c.fn_hash AS f, x.r COLLATE "C" AS r, x.s AS s
+                         FROM unnest($1::text[], $2::text[], $3::bigint[]) AS x(c, r, s)
+                         JOIN cells c ON c.cell_id = x.c),
+                agg AS (SELECT f, min(r) AS r0, max(s) AS s FROM nv GROUP BY f)
+           UPDATE function_marks m SET seq_upto = greatest(m.seq_upto, a.s)
+             FROM agg a
+            WHERE m.fn_hash = a.f AND m.recorded > a.r0 AND m.seq_upto < a.s"#,
+        &[&cells, &recs, &seqs],
+    )
+    .db()?;
+    Ok(())
+}
+
+/// The binding's recording (migration 21, `binding_records`): its signed tx, and the instant it was recorded at, as a
+/// version is (the greater of the tx and the store's recording clock). Written in the binding's transaction.
+fn record_binding(
+    t: &mut postgres::Transaction<'_>,
+    fn_name: &str,
+    tx: &str,
+    clock: Option<&crate::RecordingClock>,
+) -> Result<()> {
+    // A store on an older schema has no binding_records: its bindings are backfilled by migration 21 when it gets it.
+    let has: bool = t.query_one("SELECT to_regclass('binding_records') IS NOT NULL", &[]).db()?.try_get(0).db()?;
+    if !has {
+        return Ok(());
+    }
+    let recorded = crate::recorded_at(clock, tx);
+    t.execute(
+        "INSERT INTO binding_records (fn_name, tx, recorded) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        &[&fn_name, &tx, &recorded],
+    )
+    .db()?;
+    Ok(())
+}
+
+/// The computed version of `cell_id` at `tx` (its receipt's asof is the key's), and with `check` its lineage check,
+/// in one transaction (migration 21). Returns the receipt's asof.
+fn put_computed_on(
+    c: &mut Conn,
+    cell_id: &str,
+    tx: &str,
+    receipt_hash: &str,
+    check: Option<(&crate::Lineage, i64, &str)>,
+) -> Result<String> {
+    let meta = c.stmt(Q::ReceiptMeta)?;
+    let put = c.stmt(Q::ComputedPut)?;
+    let get = c.stmt(Q::ComputedGet)?;
+    let mut t = c.client.transaction().db()?;
+    let Some(row) = t.query_opt(&meta, &[&receipt_hash]).db()? else {
+        return Err(Error::NotFound { what: "receipt", key: receipt_hash.to_string() });
+    };
+    let (r_cell, r_tx, asof): (String, String, String) =
+        (row.try_get(0).db()?, row.try_get(1).db()?, row.try_get(2).db()?);
+    // A computed version states a value: a withdrawal is refused (0.6.0).
+    if row.try_get::<_, bool>(3).db()? {
+        return Err(Error::Invalid(datumesh_core::Error::new(
+            ErrorCode::Schema,
+            "$",
+            "a withdrawal is not the receipt of a computed version",
+        )));
+    }
+    if r_cell != cell_id {
+        return Err(Error::Mismatch { what: "cell_id", expected: cell_id.to_string(), found: r_cell });
+    }
+    if r_tx != tx {
+        return Err(Error::Mismatch { what: "tx", expected: tx.to_string(), found: r_tx });
+    }
+    if t.execute(&put, &[&cell_id, &tx, &asof, &receipt_hash]).db()? == 0 {
+        let stored: String = t.query_one(&get, &[&cell_id, &tx, &asof]).db()?.try_get(0).db()?;
+        if stored != receipt_hash {
+            return Err(Error::Conflict { hash: receipt_hash.to_string() });
+        }
+    }
+    if let Some((lineage, born_seq, born_recorded)) = check {
+        t.execute(
+            "INSERT INTO computed_checks (cell_id, tx, asof, receipt_hash, fns, names, name_fns, hosts,
+                input_licences, born_seq, born_recorded, checked_seq, checked_recorded)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $10, $11)
+             ON CONFLICT DO NOTHING",
+            &[
+                &cell_id,
+                &tx,
+                &asof,
+                &receipt_hash,
+                &lineage.fns,
+                &lineage.names,
+                &lineage.name_fns,
+                &lineage.hosts,
+                &lineage.input_licences,
+                &born_seq,
+                &born_recorded,
+            ],
+        )
+        .db()?;
+    }
+    t.commit().db()?;
+    Ok(asof)
+}
+
 fn put_cells_in(
     c: &mut Conn,
     items: &[CellWrite<'_>],
     prepared: Vec<Result<Parsed>>,
     clock: Option<&crate::RecordingClock>,
     has: bool,
+    marks: bool,
 ) -> Result<Vec<String>> {
     let version_cells = || {
         items
@@ -738,7 +881,18 @@ fn put_cells_in(
         let hashes: Vec<&str> = versions.iter().map(|v| v.2.as_str()).collect();
         if has {
             let recorded: Vec<&str> = versions.iter().map(|v| v.3.as_str()).collect();
-            t.execute(&st_versions, &[&cells, &txs, &hashes, &recorded]).db()?;
+            let rows = t.query(&st_versions, &[&cells, &txs, &hashes, &recorded]).db()?;
+            let mut versions_done = Vec::with_capacity(rows.len());
+            for row in &rows {
+                versions_done.push((
+                    row.try_get::<_, String>(0).db()?,
+                    row.try_get::<_, String>(1).db()?,
+                    row.try_get::<_, i64>(2).db()?,
+                ));
+            }
+            if marks {
+                mark_versions(&mut t, &versions_done)?;
+            }
         } else {
             t.execute(&st_versions, &[&cells, &txs, &hashes]).db()?;
         }
@@ -1072,6 +1226,7 @@ impl Store for PgStore {
         check_hex(receipt_hash, 64, "receipt_hash")?;
         self.run("put_version", |c| {
             let has = self.schema_has_recorded(c)?;
+            let marks = has && self.schema_has_marks(c)?;
             let lock = c.stmt(Q::Lock)?;
             let vlock = c.stmt(Q::VersionSeqLock)?;
             let at = c.stmt(Q::VersionAt)?;
@@ -1154,7 +1309,10 @@ impl Store for PgStore {
                 }
             }
             if has {
-                t.execute(&put, &[&cell_id, &tx, &receipt_hash, &recorded]).db()?;
+                let seq: i64 = t.query_one(&put, &[&cell_id, &tx, &receipt_hash, &recorded]).db()?.try_get(0).db()?;
+                if marks {
+                    mark_versions(&mut t, &[(cell_id.to_string(), recorded.clone(), seq)])?;
+                }
             } else {
                 t.execute(&put, &[&cell_id, &tx, &receipt_hash]).db()?;
             }
@@ -1236,7 +1394,8 @@ impl Store for PgStore {
         let clock = self.clock.as_ref();
         let hashes = self.run("put_cells", |c| {
             let has = self.schema_has_recorded(c)?;
-            put_cells_in(c, items, prepared, clock, has)
+            let marks = has && self.schema_has_marks(c)?;
+            put_cells_in(c, items, prepared, clock, has, marks)
         })?;
         tracing::debug!(target: "datumesh_store", items = items.len(), "put_cells");
         Ok(hashes)
@@ -1354,6 +1513,7 @@ impl Store for PgStore {
                 }
             }
             t.execute(&put, &[&fn_name, &tx, &fn_hash]).db()?;
+            record_binding(&mut t, fn_name, tx, self.clock.as_ref())?;
             t.commit().db()?;
             Ok(())
         })?;
@@ -1368,39 +1528,7 @@ impl Store for PgStore {
         // No lock: the primary key serialises writers of one (cell_id, tx, asof). An insert
         // that meets a concurrent one waits for it; if it committed, nothing is inserted and
         // the row it wrote (visible to the next statement under READ COMMITTED) decides.
-        let asof = self.run("put_computed", |c| {
-            let meta = c.stmt(Q::ReceiptMeta)?;
-            let put = c.stmt(Q::ComputedPut)?;
-            let get = c.stmt(Q::ComputedGet)?;
-            let mut t = c.client.transaction().db()?;
-            let Some(row) = t.query_opt(&meta, &[&receipt_hash]).db()? else {
-                return Err(Error::NotFound { what: "receipt", key: receipt_hash.to_string() });
-            };
-            let (r_cell, r_tx, asof): (String, String, String) =
-                (row.try_get(0).db()?, row.try_get(1).db()?, row.try_get(2).db()?);
-            // A computed version states a value: a withdrawal is refused (0.6.0).
-            if row.try_get::<_, bool>(3).db()? {
-                return Err(Error::Invalid(datumesh_core::Error::new(
-                    ErrorCode::Schema,
-                    "$",
-                    "a withdrawal is not the receipt of a computed version",
-                )));
-            }
-            if r_cell != cell_id {
-                return Err(Error::Mismatch { what: "cell_id", expected: cell_id.to_string(), found: r_cell });
-            }
-            if r_tx != tx {
-                return Err(Error::Mismatch { what: "tx", expected: tx.to_string(), found: r_tx });
-            }
-            if t.execute(&put, &[&cell_id, &tx, &asof, &receipt_hash]).db()? == 0 {
-                let stored: String = t.query_one(&get, &[&cell_id, &tx, &asof]).db()?.try_get(0).db()?;
-                if stored != receipt_hash {
-                    return Err(Error::Conflict { hash: receipt_hash.to_string() });
-                }
-            }
-            t.commit().db()?;
-            Ok(asof)
-        })?;
+        let asof = self.run("put_computed", |c| put_computed_on(c, cell_id, tx, receipt_hash, None))?;
         tracing::debug!(target: "datumesh_store", cell_id, tx, asof, receipt_hash, "put_computed");
         Ok(())
     }
@@ -1675,6 +1803,7 @@ impl Store for PgStore {
             t.execute(&class_put, &[&class_name, &tx, &class_hash]).db()?;
             for ((_, h), name) in own.iter().zip(&own_names) {
                 t.execute(&name_put, &[&name.as_str(), &tx, &h.as_str()]).db()?;
+                record_binding(&mut t, name.as_str(), tx, self.clock.as_ref())?;
             }
             t.commit().db()?;
             Ok(())
@@ -1726,6 +1855,7 @@ impl Store for PgStore {
                 t.execute(&class_close, &[&name, &at]).db()?;
                 for m in &closing {
                     t.execute(&name_close, &[&m.as_str(), &at]).db()?;
+                    record_binding(&mut t, m.as_str(), at, self.clock.as_ref())?;
                 }
             } else {
                 let row = t.query_opt(&name_latest, &[&name]).db()?.ok_or_else(|| unbound(name))?;
@@ -1733,6 +1863,7 @@ impl Store for PgStore {
                 fn_hash.ok_or_else(|| unbound(name))?;
                 later_than("name", name, at, &tx)?;
                 t.execute(&name_close, &[&name, &at]).db()?;
+                record_binding(&mut t, name, at, self.clock.as_ref())?;
             }
             t.commit().db()?;
             Ok(())
@@ -2794,67 +2925,55 @@ impl Store for PgStore {
                 "a lineage's names and their functions differ in number",
             )));
         }
-        // The version first, with its own checks and its conflicts as before; then its check. A version
-        // whose check is missing (a failure between the two) is judged by the walk, as a version made
-        // before migration 21 is.
-        self.put_computed(cell_id, tx, receipt_hash)?;
         self.run("put_computed_checked", |c| {
-            let asof: String = c
-                .client
-                .query_one("SELECT asof FROM receipts WHERE hash = $1", &[&receipt_hash])
-                .db()?
-                .try_get(0)
-                .db()?;
-            c.client
-                .execute(
-                    "INSERT INTO computed_checks (cell_id, tx, asof, receipt_hash, fns, names, name_fns, hosts,
-                        input_licences, born_seq, born_recorded, checked_seq, checked_recorded)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $10, $11)
-                     ON CONFLICT DO NOTHING",
-                    &[
-                        &cell_id,
-                        &tx,
-                        &asof,
-                        &receipt_hash,
-                        &check.fns,
-                        &check.names,
-                        &check.name_fns,
-                        &check.hosts,
-                        &check.input_licences,
-                        &born.0,
-                        &born.1,
-                    ],
-                )
-                .db()?;
+            put_computed_on(c, cell_id, tx, receipt_hash, Some((check, born.0, born.1)))?;
             Ok(())
         })
     }
 
-    fn held_check(&self, cell_id: &str, tx: &str, asof: &str) -> Result<Option<crate::CheckRow>> {
+    fn held_check(&self, cell_id: &str, asof: &str) -> Result<Option<(crate::Version, Option<crate::CheckRow>)>> {
+        check_hex(cell_id, 64, "cell_id")?;
+        check_instant(asof, "asof")?;
         self.run("held_check", |c| {
             let row = c
                 .client
                 .query_opt(
-                    "SELECT fns, names, name_fns, hosts, input_licences, born_seq, born_recorded,
-                        checked_seq, checked_recorded
-                     FROM computed_checks WHERE cell_id = $1 AND tx = $2 AND asof = $3",
-                    &[&cell_id, &tx, &asof],
+                    "SELECT cv.tx, cv.receipt_hash, cv.asof, k.fns, k.names, k.name_fns, k.hosts, k.input_licences,
+                        k.born_seq, k.born_recorded, k.checked_seq, k.checked_recorded
+                     FROM (SELECT tx, receipt_hash, asof FROM computed_versions
+                            WHERE cell_id = $1 AND asof <= $2 ORDER BY asof DESC, tx DESC LIMIT 1) cv
+                     LEFT JOIN computed_checks k ON k.cell_id = $1 AND k.tx = cv.tx AND k.asof = cv.asof",
+                    &[&cell_id, &asof],
                 )
                 .db()?;
             let Some(row) = row else { return Ok(None) };
-            Ok(Some(crate::CheckRow {
-                lineage: crate::Lineage {
-                    fns: row.try_get(0).db()?,
-                    names: row.try_get(1).db()?,
-                    name_fns: row.try_get(2).db()?,
-                    hosts: row.try_get(3).db()?,
-                    input_licences: row.try_get(4).db()?,
-                },
-                born_seq: row.try_get(5).db()?,
-                born_recorded: row.try_get(6).db()?,
-                checked_seq: row.try_get(7).db()?,
-                checked_recorded: row.try_get(8).db()?,
-            }))
+            let tx: String = row.try_get(0).db()?;
+            let version = crate::Version {
+                cell_id: cell_id.to_string(),
+                tx: tx.clone(),
+                receipt_hash: row.try_get(1).db()?,
+                asof: row.try_get(2).db()?,
+                withdrawn: false,
+                recorded: tx,
+                seq: 0,
+            };
+            let check = match row.try_get::<_, Option<i64>>(8).db()? {
+                None => None,
+                Some(born_seq) => Some(crate::CheckRow {
+                    lineage: crate::Lineage {
+                        fns: row.try_get(3).db()?,
+                        names: row.try_get(4).db()?,
+                        name_fns: row.try_get(5).db()?,
+                        hosts: row.try_get(6).db()?,
+                        input_licences: row.try_get(7).db()?,
+                    },
+                    born_seq,
+                    born_recorded: row.try_get(9).db()?,
+                    checked_seq: row.try_get(10).db()?,
+                    checked_recorded: row.try_get(11).db()?,
+                }),
+            };
+            Ok(Some((version, check)))
         })
     }
 
@@ -2866,20 +2985,25 @@ impl Store for PgStore {
                     .query_one(
                         "SELECT (SELECT coalesce(max(seq), 0) FROM function_seqs WHERE fn_hash = ANY($1)),
                             '',
-                            (SELECT coalesce(max(tx), '') FROM name_bindings WHERE fn_name = ANY($2)),
+                            (SELECT coalesce(max(recorded), '') FROM binding_records WHERE fn_name = ANY($2)),
                             (SELECT coalesce(max(validated_at), '') FROM namespaces WHERE host = ANY($3))",
                         &[&lineage.fns, &lineage.names, &lineage.hosts],
                     )
                     .db()?,
+                // One probe per function into its marks (migration 21): the latest mark recorded at or before the asof.
                 Some(t) => c
                     .client
                     .query_one(
-                        "SELECT (SELECT coalesce(max(v.seq), 0) FROM versions v JOIN cells c ON c.cell_id = v.cell_id
-                                  WHERE c.fn_hash = ANY($1) AND v.recorded <= ($4::text COLLATE \"C\")),
-                            (SELECT coalesce(max(v.recorded), '') FROM versions v JOIN cells c ON c.cell_id = v.cell_id
-                                  WHERE c.fn_hash = ANY($1) AND v.recorded <= ($4::text COLLATE \"C\")),
-                            (SELECT coalesce(max(tx), '') FROM name_bindings WHERE fn_name = ANY($2)
-                                  AND tx <= ($4::text COLLATE \"C\")),
+                        "SELECT (SELECT coalesce(max(m.seq_upto), 0) FROM unnest($1::text[]) AS f(fn)
+                                  CROSS JOIN LATERAL (SELECT seq_upto, recorded FROM function_marks
+                                      WHERE fn_hash = f.fn AND recorded <= ($4::text COLLATE \"C\")
+                                      ORDER BY recorded DESC LIMIT 1) m),
+                            (SELECT coalesce(max(m.recorded), '') FROM unnest($1::text[]) AS f(fn)
+                                  CROSS JOIN LATERAL (SELECT seq_upto, recorded FROM function_marks
+                                      WHERE fn_hash = f.fn AND recorded <= ($4::text COLLATE \"C\")
+                                      ORDER BY recorded DESC LIMIT 1) m),
+                            (SELECT coalesce(max(recorded), '') FROM binding_records WHERE fn_name = ANY($2)
+                                  AND recorded <= ($4::text COLLATE \"C\")),
                             (SELECT coalesce(max(validated_at), '') FROM namespaces WHERE host = ANY($3))",
                         &[&lineage.fns, &lineage.names, &lineage.hosts, &t],
                     )
@@ -2894,13 +3018,22 @@ impl Store for PgStore {
         })
     }
 
-    fn record_checked(&self, cell_id: &str, tx: &str, asof: &str, checked_seq: i64, checked_recorded: &str) -> Result<()> {
+    fn record_checked(
+        &self,
+        cell_id: &str,
+        tx: &str,
+        asof: &str,
+        checked_seq: i64,
+        checked_recorded: &str,
+    ) -> Result<()> {
         check_instant(checked_recorded, "checked_recorded")?;
         self.run("record_checked", |c| {
             c.client
                 .execute(
-                    "UPDATE computed_checks SET checked_seq = $4, checked_recorded = $5
-                     WHERE cell_id = $1 AND tx = $2 AND asof = $3",
+                    "UPDATE computed_checks
+                        SET checked_seq = greatest(checked_seq, $4),
+                            checked_recorded = greatest(checked_recorded, $5::text COLLATE \"C\")
+                      WHERE cell_id = $1 AND tx = $2 AND asof = $3",
                     &[&cell_id, &tx, &asof, &checked_seq, &checked_recorded],
                 )
                 .db()?;
@@ -2910,13 +3043,16 @@ impl Store for PgStore {
 
     fn seq_horizon(&self) -> Result<i64> {
         self.run("seq_horizon", |c| {
+            // The sequence first, then the writers: a writer that took a number before the read is either
+            // committed by the time of the second read (its number is at or below the horizon) or still open
+            // (the horizon is 0). A number taken after the read is above the horizon.
+            let row = c.client.query_one("SELECT last_value, is_called FROM versions_seq", &[]).db()?;
+            let last: i64 = row.try_get(0).db()?;
+            let called: bool = row.try_get(1).db()?;
             let open: Option<i64> = c.client.query_one(OPEN_WRITERS, &[]).db()?.try_get(1).db()?;
             if open.is_some() {
                 return Ok(0);
             }
-            let row = c.client.query_one("SELECT last_value, is_called FROM versions_seq", &[]).db()?;
-            let last: i64 = row.try_get(0).db()?;
-            let called: bool = row.try_get(1).db()?;
             Ok(if called { last } else { last - 1 })
         })
     }
