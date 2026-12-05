@@ -2,7 +2,8 @@
 //! version carries its lineage summary and the order number it was last found fresh at, so that a held read is a
 //! comparison with the high-water of the stored functions, names and hosts it read, not a walk. No triggers.
 //!
-//! API under test (the implementer's, store 0.7.4 working tree):
+//! API under test (the implementer's, store 0.7.4 working tree; `held_check` in the contract's form, decided by the
+//! test writer on 5 Dec):
 //!
 //! ```text
 //! pub struct Lineage { pub fns, pub names, pub name_fns, pub hosts, pub input_licences: Vec<String> }
@@ -10,11 +11,18 @@
 //!                       pub checked_seq: i64, pub checked_recorded: String }
 //! pub struct HighWater { pub fn_seq: i64, pub fn_recorded: String, pub name_tx: String, pub host_at: String }
 //! fn put_computed_checked(&self, cell_id, tx, receipt_hash, &Lineage, born: (i64, &str)) -> Result<()>;
-//! fn held_check(&self, cell_id, tx, asof) -> Result<Option<CheckRow>>;
+//! fn held_check(&self, cell_id, asof) -> Result<Option<(Version, Option<CheckRow>)>>;
+//!     // the contract's form (section 4): the computed version answering as of `asof` (computed_asof's rule) and
+//!     // its check, in ONE statement, so that a held read is two statements (this, then high_water); None when the
+//!     // cell has no computed version as of `asof`; the check None when the version has none (judged by the walk)
 //! fn high_water(&self, &Lineage, asof: Option<&str>) -> Result<HighWater>;
 //! fn record_checked(&self, cell_id, tx, asof, checked_seq, checked_recorded) -> Result<()>;
 //! fn seq_horizon(&self) -> Result<i64>;
 //! ```
+//!
+//! Names have no order number yet: a binding's high-water is the instant it was recorded at, the store's rule for
+//! versions (`max(signed tx, the store's recording clock)`, the signed tx with no clock). "Written after the check"
+//! means written with the clock after it.
 //!
 //! How the tests read a verdict (section 2, "a held read"): a held version is fresh when every high-water of its
 //! lineage is at or below its check, that is `fn_seq <= checked_seq`, and the names' and hosts' times (they have
@@ -46,7 +54,7 @@ use std::sync::{Arc, Mutex};
 use common::*;
 use datumesh_core::{Receipt, Type, Withdrawal};
 use datumesh_store::{
-    migrate, CellWrite, CheckRow, Error, HighWater, Lineage, PoolOptions, SqliteOptions, SqliteStore,
+    migrate, CellWrite, CheckRow, Error, HighWater, Lineage, PoolOptions, SqliteOptions, SqliteStore, Version,
 };
 
 const FIRST: &str = "0001-01-01T00:00:00.000000Z";
@@ -117,6 +125,11 @@ fn moved(c: &CheckRow, hw: &HighWater) -> bool {
         || hw.host_at.as_str() > c.checked_recorded.as_str()
 }
 
+/// `held_check`, unwrapped: the version answering as of `asof` and its check.
+fn held(s: &TStore, cell: &str, asof: &str) -> Option<(Version, Option<CheckRow>)> {
+    s.held_check(cell, asof).unwrap_or_else(|e| panic!("held_check: {e:?}"))
+}
+
 /// The highest order number of any version in the store (0 when none): the counter a computation starts at in
 /// these tests (independent of `seq_horizon`, which has tests of its own).
 fn max_seq(db: &TestDb) -> i64 {
@@ -165,11 +178,11 @@ impl World {
         World { db, s, clock, f, g, input, cell, rh, lineage, born_seq }
     }
 
+    /// The check of the day-2 version (the one answering as of day 2).
     fn check(&self) -> CheckRow {
-        self.s
-            .held_check(&self.cell, &day(2), &day(2))
-            .unwrap_or_else(|e| panic!("held_check: {e:?}"))
-            .expect("the computed version has its check")
+        let (v, c) = held(&self.s, &self.cell, &day(2)).expect("a version as of day 2");
+        assert_eq!((v.tx.as_str(), v.receipt_hash.as_str()), (day(2).as_str(), self.rh.as_str()));
+        c.expect("the computed version has its check")
     }
 
     fn hw(&self, asof: Option<&str>) -> HighWater {
@@ -322,7 +335,9 @@ fn the_migration_applies_on_a_store_with_rows_and_old_versions_have_no_check(b: 
     db.exec(m.sql).unwrap_or_else(|e| panic!("{}: {e}", m.name));
     assert_eq!(rows(&db), before, "{}: no stored row changes", m.name);
     let s = db.store();
-    assert_eq!(s.held_check(&cell, &day(2), &day(2)).unwrap(), None, "a version made before the migration: no check");
+    let (v, c) = held(&s, &cell, &day(2)).expect("the old version answers as of day 2");
+    assert_eq!((v.tx.as_str(), v.receipt_hash.as_str()), (day(2).as_str(), rh.as_str()));
+    assert_eq!(c, None, "a version made before the migration: no check");
     assert_eq!(db.count("computed_checks"), 0, "a read makes no check row");
 }
 
@@ -350,20 +365,28 @@ fn a_check_row_round_trips_with_born_and_checked_values(b: Backend) {
     };
     let r3 = w.computed_receipt("111", &day(3));
     w.s.put_computed_checked(&w.cell, &day(3), &r3, &rich, (7, &day(3))).unwrap();
-    let c3 = w.s.held_check(&w.cell, &day(3), &day(3)).unwrap().unwrap();
+    let (v3, c3) = held(&w.s, &w.cell, &day(3)).unwrap();
+    assert_eq!((v3.tx.as_str(), v3.receipt_hash.as_str()), (day(3).as_str(), r3.as_str()), "the version as of day 3");
+    let c3 = c3.unwrap();
     assert_eq!(c3.lineage, rich);
     assert_eq!((c3.born_seq, c3.checked_seq), (7, 7));
     let r4 = w.computed_receipt("112", &day(4));
     w.s.put_computed_checked(&w.cell, &day(4), &r4, &Lineage::default(), (8, &day(4))).unwrap();
-    assert_eq!(w.s.held_check(&w.cell, &day(4), &day(4)).unwrap().unwrap().lineage, Lineage::default());
+    assert_eq!(held(&w.s, &w.cell, &day(4)).unwrap().1.unwrap().lineage, Lineage::default());
+    // As of an instant between versions: the earlier one (computed_asof's rule).
+    let (v, c) = held(&w.s, &w.cell, "2024-03-03T12:00:00.000000Z").unwrap();
+    assert_eq!((v.tx.as_str(), c.unwrap().born_seq), (day(3).as_str(), 7));
     // One row per computed version; the first is as it was.
     assert_eq!(w.db.count("computed_checks"), 3);
     assert_eq!(w.check(), c);
-    // A key with no version, and a version made by put_computed alone: no check.
-    assert_eq!(w.s.held_check(&w.cell, &day(9), &day(9)).unwrap(), None);
+    // Before the first version: nothing; a cell with no computed version: nothing.
+    assert_eq!(held(&w.s, &w.cell, &day(1)), None);
+    assert_eq!(held(&w.s, &kcell(&w.f, 1).id(), &day(9)), None, "a stored cell has no computed version");
+    // A version made by put_computed alone: the version, no check.
     let r5 = w.computed_receipt("113", &day(5));
     w.s.put_computed(&w.cell, &day(5), &r5).unwrap();
-    assert_eq!(w.s.held_check(&w.cell, &day(5), &day(5)).unwrap(), None);
+    let (v5, c5) = held(&w.s, &w.cell, &day(9)).unwrap();
+    assert_eq!((v5.tx.as_str(), c5), (day(5).as_str(), None));
 }
 
 /// Bad arguments write nothing, neither the version nor its check; another receipt at an existing key is a conflict
@@ -519,7 +542,7 @@ fn a_withdrawal_moves_it(b: Backend) {
         input_licences: vec![],
     };
     s.put_computed_checked(&cell, at, &rh, &lineage, (max_seq(&db), at)).unwrap();
-    let c = s.held_check(&cell, at, at).unwrap().unwrap();
+    let c = held(&s, &cell, at).unwrap().1.unwrap();
     assert!(!moved(&c, &s.high_water(&lineage, None).unwrap()));
     let wbytes = input(&vector("receipt/withdrawn-primary"));
     let wh = s.put_receipt(&wbytes).unwrap();
@@ -561,12 +584,17 @@ fn a_rebinding_moves_it(b: Backend) {
 
 /// A rebinding written after the check but carrying an earlier tx (bindings take any tx after the name's latest).
 /// Section 2: "the high-water for a name is the recorded time of its latest binding ... compared with the recorded
-/// time of checked_at". The binding was recorded after the check, so it must show as moved.
+/// time of checked_at". The binding is written with the store's clock at day 6, after the check of day 5, so it is
+/// recorded at day 6 (max of its tx and the clock, as a version is) and must show as moved, now and as of day 6, but
+/// not as of day 5 (it was not recorded then).
 fn a_backdated_rebinding_written_after_the_check_moves_it(b: Backend) {
     let w = World::new(b);
+    w.clock.set(&day(5));
     w.s.record_checked(&w.cell, &day(2), &day(2), max_seq(&w.db), &day(5)).unwrap();
     assert!(!w.moved_now());
-    // Written now, after the check of day 5; its tx, day 3, is after NAME_F's day-1 binding and before day 5.
+    // Written after the check (the store's clock at day 6); its tx, day 3, is after NAME_F's day-1 binding and
+    // before day 5. It is recorded at day 6.
+    w.clock.set(&day(6));
     w.s.bind_name(NAME_F, &w.g, &day(3)).unwrap();
     assert_eq!(
         w.s.resolve_name(NAME_F, &day(5)).unwrap().as_deref(),
@@ -574,6 +602,9 @@ fn a_backdated_rebinding_written_after_the_check_moves_it(b: Backend) {
         "the answer as of day 5 changed"
     );
     assert!(w.moved_now(), "a rebinding recorded after the check, whatever its tx");
+    let c = w.check();
+    assert!(!moved(&c, &w.hw(Some(&day(5)))), "as of day 5 the rebinding was not recorded");
+    assert!(moved(&c, &w.hw(Some(&day(6)))), "as of day 6 it was");
 }
 
 /// A write by another connection (another store of the database) or by raw SQL with no store code moves it too: the
@@ -598,6 +629,7 @@ fn a_writer_in_another_connection_moves_it(b: Backend) {
 fn record_checked_moves_forward_only_never_back(b: Backend) {
     let w = World::new(b);
     let s0 = w.born_seq;
+    let c0 = w.check();
     w.s.record_checked(&w.cell, &day(2), &day(2), s0 + 10, &day(8)).unwrap();
     let c = w.check();
     assert_eq!((c.checked_seq, c.checked_recorded.as_str()), (s0 + 10, day(8).as_str()), "moved forward");
@@ -616,10 +648,12 @@ fn record_checked_moves_forward_only_never_back(b: Backend) {
     w.s.record_checked(&w.cell, &day(2), &day(2), s0 + 20, &day(7)).unwrap();
     let c = w.check();
     assert!(c.checked_seq >= s0 + 10 && c.checked_recorded.as_str() >= day(8).as_str(), "{c:?}");
-    // No row for a key without a check.
+    // No row for a key without a version or a check.
+    let before = w.check();
     let _ = w.s.record_checked(&w.cell, &day(9), &day(9), s0 + 30, &day(9));
     assert_eq!(w.db.count("computed_checks"), 1);
-    assert_eq!(w.s.held_check(&w.cell, &day(9), &day(9)).unwrap(), None);
+    assert_eq!(w.check(), before, "another key's recheck moves nothing");
+    assert_eq!(before.born_seq, c0.born_seq);
 }
 
 /// A recheck that finds the version fresh makes the next comparison fresh again (the cell is checked once per write,
@@ -664,8 +698,9 @@ fn nothing_is_written_by_a_read_when_fresh(b: Backend) {
     let before = snapshot(&w.db);
     let marker = w.s.change_marker().unwrap();
     for _ in 0..5 {
-        let v = w.s.computed_asof(&w.cell, &day(2)).unwrap().unwrap();
-        let c = w.s.held_check(&v.cell_id, &v.tx, &v.asof).unwrap().unwrap();
+        let (v, c) = held(&w.s, &w.cell, &day(2)).unwrap();
+        assert_eq!(v.receipt_hash, w.rh);
+        let c = c.unwrap();
         assert!(!moved(&c, &w.hw(None)));
         assert!(!moved(&c, &w.hw(Some(&day(2)))));
         let _ = w.s.seq_horizon().unwrap();
@@ -843,7 +878,7 @@ mod pg_rows_read {
         let w = world(n);
         let _ = &w.f;
         let held = measured(&w.db, |s| {
-            s.held_check(&w.cell, &day(2), &day(2)).unwrap().unwrap();
+            s.held_check(&w.cell, &day(2)).unwrap().unwrap().1.unwrap();
         });
         let now = measured(&w.db, |s| {
             s.high_water(&w.lineage, None).unwrap();
