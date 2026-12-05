@@ -374,8 +374,8 @@ fn a_check_row_round_trips_with_born_and_checked_values(b: Backend) {
     w.s.put_computed_checked(&w.cell, &day(4), &r4, &Lineage::default(), (8, &day(4))).unwrap();
     assert_eq!(held(&w.s, &w.cell, &day(4)).unwrap().1.unwrap().lineage, Lineage::default());
     // As of an instant between versions: the earlier one (computed_asof's rule).
-    let (v, c) = held(&w.s, &w.cell, "2024-03-03T12:00:00.000000Z").unwrap();
-    assert_eq!((v.tx.as_str(), c.unwrap().born_seq), (day(3).as_str(), 7));
+    let (vb, cb) = held(&w.s, &w.cell, "2024-03-03T12:00:00.000000Z").unwrap();
+    assert_eq!((vb.tx.as_str(), cb.unwrap().born_seq), (day(3).as_str(), 7));
     // One row per computed version; the first is as it was.
     assert_eq!(w.db.count("computed_checks"), 3);
     assert_eq!(w.check(), c);
