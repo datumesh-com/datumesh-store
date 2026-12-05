@@ -98,9 +98,11 @@ fn migration_20_and_16_are_the_last_and_additive(b: Backend) {
         Backend::Sqlite => migrate::sqlite::MIGRATIONS,
     };
     let want = if b == Backend::Pg { 20 } else { 16 };
-    let last = ms.last().unwrap();
-    assert_eq!(last.version, want, "the marker's migration is the last");
-    assert_eq!(ms.len() as u32, want);
+    // The marker's migration at its place; later releases add more after it (0.7.4 adds migration 21, the
+    // freshness walk's computed_checks).
+    let last = &ms[want as usize - 1];
+    assert_eq!(last.version, want, "the marker's migration at its place");
+    assert!(ms.len() as u32 >= want);
     assert!(last.name.starts_with(&format!("{want:04}_")) && last.name.ends_with(".sql"), "{}", last.name);
     // additive: no released table is dropped or rewritten, no existing row is deleted
     let sql = last.sql.to_lowercase();
@@ -150,7 +152,12 @@ fn the_migration_applies_on_a_store_with_rows(b: Backend) {
         Backend::Pg => migrate::apply(&db.pg().bare_store()).unwrap(),
         Backend::Sqlite => migrate::sqlite::apply(&db.lite().store_with(datumesh_store::SqliteOptions::new())).unwrap(),
     };
-    assert_eq!(applied, vec![n_old as u32 + 1], "exactly the marker's migration");
+    // The marker's migration first, then any later ones (0.7.4's migration 21).
+    let n_all = match b {
+        Backend::Pg => migrate::MIGRATIONS.len(),
+        Backend::Sqlite => migrate::sqlite::MIGRATIONS.len(),
+    } as u32;
+    assert_eq!(applied, (n_old as u32 + 1..=n_all).collect::<Vec<_>>(), "the marker's migration and those after it");
     assert_eq!(rows(&db), before, "no stored row changes");
     let s = db.bare_store();
     let m0 = marker(&s);
