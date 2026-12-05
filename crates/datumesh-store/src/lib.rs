@@ -1682,6 +1682,25 @@ pub trait Store: Resolver + sealed::Sealed {
         Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
     }
 
+    /// Writes the lineage check of an existing computed version (`cell_id`, `tx`, `asof`) whose receipt is
+    /// `receipt_hash`, when it has none (a version made before migration 21, or by [`Store::put_computed`], found
+    /// fresh by a recheck): the lineage as given, born and checked both `born`. One statement,
+    /// `INSERT ... ON CONFLICT DO NOTHING`: a check that exists is left as it is. Writes nothing where no such version
+    /// exists, or another receipt is at the key (Ok). Arguments are checked as [`Store::put_computed_checked`] checks
+    /// them ([`Error::Invalid`]). Since 0.7.4. The default is [`Error::Unsupported`].
+    fn put_check_if_absent(
+        &self,
+        cell_id: &str,
+        tx: &str,
+        asof: &str,
+        receipt_hash: &str,
+        lineage: &Lineage,
+        born: (i64, &str),
+    ) -> Result<()> {
+        let _ = (cell_id, tx, asof, receipt_hash, lineage, born);
+        Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
+    }
+
     /// The computed version answering the cell as of `asof` (the rule of `computed_asof`) and its lineage check, in
     /// one statement, so that a held read is two statements (this, then [`Store::high_water`]). `None` when the cell
     /// has no computed version as of `asof`; the check is `None` when the version has none (a version made before

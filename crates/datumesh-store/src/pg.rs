@@ -2931,6 +2931,51 @@ impl Store for PgStore {
         })
     }
 
+    fn put_check_if_absent(
+        &self,
+        cell_id: &str,
+        tx: &str,
+        asof: &str,
+        receipt_hash: &str,
+        lineage: &crate::Lineage,
+        born: (i64, &str),
+    ) -> Result<()> {
+        check_hex(cell_id, 64, "cell_id")?;
+        check_instant(tx, "tx")?;
+        check_instant(asof, "asof")?;
+        check_hex(receipt_hash, 64, "receipt_hash")?;
+        check_instant(born.1, "born_recorded")?;
+        if lineage.names.len() != lineage.name_fns.len() {
+            return Err(Error::Invalid(datumesh_core::Error::new(
+                ErrorCode::Schema,
+                "$",
+                "a lineage's names and their functions differ in number",
+            )));
+        }
+        self.run("put_check_if_absent", |c| {
+            let st = c.stmt(Q::CheckIfAbsent)?;
+            c.client
+                .execute(
+                    &st,
+                    &[
+                        &cell_id,
+                        &tx,
+                        &asof,
+                        &receipt_hash,
+                        &lineage.fns,
+                        &lineage.names,
+                        &lineage.name_fns,
+                        &lineage.hosts,
+                        &lineage.input_licences,
+                        &born.0,
+                        &born.1,
+                    ],
+                )
+                .db()?;
+            Ok(())
+        })
+    }
+
     fn held_check(&self, cell_id: &str, asof: &str) -> Result<Option<(crate::Version, Option<crate::CheckRow>)>> {
         check_hex(cell_id, 64, "cell_id")?;
         check_instant(asof, "asof")?;

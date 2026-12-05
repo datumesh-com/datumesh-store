@@ -395,6 +395,14 @@ statements! {
 
     ComputedPut = "INSERT INTO computed_versions (cell_id, tx, asof, receipt_hash) VALUES (?1, ?2, ?3, ?4)";
     ComputedGet = "SELECT receipt_hash FROM computed_versions WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3";
+    // A check for an existing computed version that has none (store 0.7.4): nothing when the version is absent or
+    // another receipt's, and nothing when a check exists.
+    CheckIfAbsent = "INSERT INTO computed_checks (cell_id, tx, asof, receipt_hash, fns, names, name_fns, hosts,
+                        input_licences, born_seq, born_recorded, checked_seq, checked_recorded)
+                     SELECT cell_id, tx, asof, receipt_hash, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?10, ?11
+                       FROM computed_versions
+                      WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3 AND receipt_hash = ?4
+                     ON CONFLICT DO NOTHING";
     // The greatest asof <= A, ties the greatest tx.
     ComputedAsof = "SELECT tx, receipt_hash, asof, 0, tx, 0 AS seq FROM computed_versions
                     WHERE cell_id = ?1 AND asof <= ?2 ORDER BY asof DESC, tx DESC LIMIT 1";

@@ -1839,6 +1839,49 @@ impl Store for SqliteStore {
         })
     }
 
+    fn put_check_if_absent(
+        &self,
+        cell_id: &str,
+        tx: &str,
+        asof: &str,
+        receipt_hash: &str,
+        lineage: &crate::Lineage,
+        born: (i64, &str),
+    ) -> Result<()> {
+        check_hex(cell_id, 64, "cell_id")?;
+        check_instant(tx, "tx")?;
+        check_instant(asof, "asof")?;
+        check_hex(receipt_hash, 64, "receipt_hash")?;
+        check_instant(born.1, "born_recorded")?;
+        if lineage.names.len() != lineage.name_fns.len() {
+            return Err(Error::Invalid(datumesh_core::Error::new(
+                ErrorCode::Schema,
+                "$",
+                "a lineage's names and their functions differ in number",
+            )));
+        }
+        self.write("put_check_if_absent", |c| {
+            exec(
+                c,
+                L::CheckIfAbsent,
+                rusqlite::params![
+                    cell_id,
+                    tx,
+                    asof,
+                    receipt_hash,
+                    join_list(&lineage.fns),
+                    join_list(&lineage.names),
+                    join_list(&lineage.name_fns),
+                    join_list(&lineage.hosts),
+                    join_list(&lineage.input_licences),
+                    born.0,
+                    born.1,
+                ],
+            )
+            .map(|_| ())
+        })
+    }
+
     fn held_check(&self, cell_id: &str, asof: &str) -> Result<Option<(crate::Version, Option<crate::CheckRow>)>> {
         check_hex(cell_id, 64, "cell_id")?;
         check_instant(asof, "asof")?;
