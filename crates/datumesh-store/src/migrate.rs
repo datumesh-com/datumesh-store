@@ -348,6 +348,11 @@ pub mod sqlite {
             name: "0016_change_marker.sql",
             sql: include_str!("../migrations/sqlite/0016_change_marker.sql"),
         },
+        Migration {
+            version: 17,
+            name: "0017_freshness_walk.sql",
+            sql: include_str!("../migrations/sqlite/0017_freshness_walk.sql"),
+        },
     ];
 
     /// The sort key of the cells already stored (migration 11, after its SQL): each cell's key
