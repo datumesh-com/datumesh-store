@@ -97,6 +97,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0020_change_marker.sql",
         sql: include_str!("../migrations/0020_change_marker.sql"),
     },
+    Migration {
+        version: 21,
+        name: "0021_freshness_walk.sql",
+        sql: include_str!("../migrations/0021_freshness_walk.sql"),
+    },
 ];
 
 const TRACKING: &str = "CREATE TABLE IF NOT EXISTS datumesh_schema_migrations (
