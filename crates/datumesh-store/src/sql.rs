@@ -61,7 +61,7 @@ macro_rules! slice_match {
                  SELECT 1 FROM cell_args a
                   WHERE a.cell_id = c.cell_id AND a.name = k.name
                     AND CASE WHEN k.kind = 'open' THEN true
-                             WHEN k.type = 'number' THEN a.type = 'number' AND a.num BETWEEN k.lo::numeric AND k.hi::numeric
+                             WHEN k.type IN ('number', 'integer') THEN a.type IN ('number', 'integer') AND a.num BETWEEN k.lo::numeric AND k.hi::numeric
                              ELSE a.type = k.type AND a.value BETWEEN k.lo AND k.hi END))"
         )
     };
@@ -236,7 +236,7 @@ macro_rules! drive_num {
         concat!(
             "WITH cand AS MATERIALIZED (
             SELECT a.cell_id FROM cell_args a
-             WHERE $13 = 'number' AND a.fn_hash = $1 AND a.name = $12 AND a.type = 'number'
+             WHERE $13 IN ('number', 'integer') AND a.fn_hash = $1 AND a.name = $12 AND a.type IN ('number', 'integer')
                AND a.num BETWEEN $14::numeric AND $15::numeric
                AND ",
             value_probes!("a.cell_id"),
@@ -607,7 +607,7 @@ statements! {
                        WHERE a.fn_hash = $1 AND a.name = $2 AND a.type = $3 AND a.value BETWEEN $4 AND $5 LIMIT 10001) x"
         => [TEXT, TEXT, TEXT, TEXT, TEXT];
     SliceProbeNum = "SELECT count(*) FROM (SELECT 1 FROM cell_args a
-                      WHERE a.fn_hash = $1 AND a.name = $2 AND a.type = 'number' AND $3 = 'number'
+                      WHERE a.fn_hash = $1 AND a.name = $2 AND a.type IN ('number', 'integer') AND $3 IN ('number', 'integer')
                         AND a.num BETWEEN $4::numeric AND $5::numeric LIMIT 10001) x"
         => [TEXT, TEXT, TEXT, TEXT, TEXT];
 

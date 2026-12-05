@@ -2,6 +2,14 @@
 
 All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
+## 0.8.0
+
+Minor: the units, integer, year and month types (CONTRACT-units-year-integer 6.3; datumesh-core 0.4.0, spec-0.7.3). Requires datumesh-core 0.4.0, whose `Type` and `Scalar` gained three variants (`integer`, `year`, `month`); both are `#[non_exhaustive]` from that release, so a later type is additive. Migrations 21 (PostgreSQL) and 17 (SQLite): the typed-argument index takes the three types. No stored row changes, and the store's own API is unchanged.
+
+- **Integers index as numbers.** `cell_args.type` takes `integer`. An integer's sort key (both backends), and its exact `num` on PostgreSQL, are a number's, so a range over an integer argument compares numerically and `cell_args_num` covers it. `datumesh_sort_item` and `slices::sort_item` treat `integer` as `number`.
+- **Years and months as text.** `year` and `month` are text in the index and sort as strings, as dates do.
+- **Migrations per backend.** PostgreSQL 21 replaces the two CHECKs of `cell_args`, rebuilds `cell_args_num` over both numeric types and replaces the sort and index functions. SQLite 17 rebuilds `cell_args` (SQLite cannot alter a CHECK) with its triggers and index put back as they were. A store at 0.8.0 requires migration 21 / 17.
+
 ## 0.7.3
 
 Patch: the change marker (CONTRACT-patch-0.6.1 item 6; decided 28 Nov, with its second and third rounds). Additive, with migrations 20 (PostgreSQL) and 16 (SQLite), which add one table and triggers and change no stored row. A store at 0.7.3 requires migration 20 / 16 before the marker call; the calls of 0.7.2 are unchanged.

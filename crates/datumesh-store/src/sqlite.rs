@@ -720,7 +720,7 @@ fn args_of(text: &str) -> Result<Args> {
 /// sorts (as bytes) as the decimal does; for every other type, its lexical form, which
 /// already sorts in the type's order.
 pub(crate) fn sort_key(ty: &str, lexical: &str) -> String {
-    if ty == "number" {
+    if crate::slices::is_numeric(ty) {
         decimal_key(lexical)
     } else {
         lexical.to_string()
