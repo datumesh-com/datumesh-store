@@ -383,18 +383,61 @@ fn sort_key_index_scans(db: &PgDb) -> (i64, i64) {
     (r.get(0), r.get(1))
 }
 
+/// The scan counters once every other client connection to this database has closed and
+/// they have stopped moving. A PostgreSQL backend (15 and later) may hold its pending
+/// statistics while idle for up to 10 s after a recent flush, but flushes them when it exits;
+/// so counting only between closed stores, never across idle pool connections, keeps a
+/// late flush from the setup out of the measured window, however busy the server is.
+fn settled_scans(db: &PgDb) -> (i64, i64) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let others: i64 = db
+            .client()
+            .query_one(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND backend_type = 'client backend'
+                   AND pid <> pg_backend_pid()",
+                &[],
+            )
+            .unwrap()
+            .get(0);
+        if others == 0 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{others} connections to the test database stayed open");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // An exiting backend leaves pg_stat_activity just before its last flush: wait until two
+    // readings agree.
+    let mut last = sort_key_index_scans(db);
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let now = sort_key_index_scans(db);
+        if now == last {
+            return now;
+        }
+        assert!(Instant::now() < deadline, "the scan counters kept moving: {last:?} -> {now:?}");
+        last = now;
+    }
+}
+
 /// A real `slice_page` on 10,000 cells is read through the sort-key index: the index's scan
 /// counter goes up and `cells` is not scanned sequentially.
+///
+/// The counters are database-wide, so they are read only with no other connection open: the
+/// setup's store is closed before the first reading and the reading store before the second
+/// (see `settled_scans`). Between them the only client is a fresh store doing the three
+/// `slice_page` calls.
 #[test]
 fn pg_slice_page_reads_through_the_sort_key_index() {
     let db = TestDb::migrated(Backend::Pg);
-    let (s, h, groups) = fixed_open_world(&db);
+    let (setup, h, groups) = fixed_open_world(&db);
     db.analyze();
+    drop(setup);
     let sl = slice_of(&h, "f", &[("g", r#"{"type":"string","value":"g1"}"#), ("n", OPEN)]);
     let open_both = slice_of(&h, "f", &[("g", OPEN), ("n", OPEN)]);
-    // Let the statistics of the setup settle, then count.
-    std::thread::sleep(Duration::from_millis(1500));
-    let (idx0, seq0) = sort_key_index_scans(db.pg());
+    let (idx0, seq0) = settled_scans(db.pg());
+    let s = db.bare_store();
     let started = Instant::now();
     let p1 = s.slice_page(&sl, END, None, 100).unwrap();
     let p2 = s.slice_page(&sl, END, Some(&p1.last().unwrap().sort_key), 100).unwrap();
@@ -402,12 +445,8 @@ fn pg_slice_page_reads_through_the_sort_key_index() {
     assert_eq!((p1.len(), p2.len(), p3.len()), (100, 100, 100));
     assert_eq!(p1[0].value.lexical(), groups[1][0].1);
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let mut now = sort_key_index_scans(db.pg());
-    while now.0 <= idx0 && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(500));
-        now = sort_key_index_scans(db.pg());
-    }
+    drop(s);
+    let now = settled_scans(db.pg());
     assert!(now.0 > idx0, "the sort_key index was scanned by slice_page ({idx0} -> {})", now.0);
     assert_eq!(now.1, seq0, "cells was not scanned sequentially by slice_page");
 }
