@@ -2,6 +2,21 @@
 
 All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
+## 0.7.4
+
+Patch: the freshness walk (CONTRACT-freshness-walk; ruling 17 of 5 Dec). Additive, with migrations 21 (PostgreSQL) and 17 (SQLite), which add three tables (`computed_checks`, `function_marks`, `binding_records`; the last two are filled from the rows already held) and change no existing row. A store at 0.7.4 requires migration 21 / 17 before the new calls; the calls of 0.7.3 are unchanged.
+
+- **A lineage check per computed version.** `computed_checks` holds, for each computed version, what its answer read (stored functions, resolved names and their function hashes, publishing hosts, the direct inputs' licences, each as a set) and the order number and instant it was born and last found fresh. A held read then needs two statements (the version with its check, and the lineage's high-water) instead of a walk of its inputs.
+- **New `Store` methods** (defaulted to `Error::Unsupported`; both stores implement them):
+  - `put_computed_checked`: a computed version and its check, together.
+  - `put_check_if_absent`: the check of an existing version that has none (made before migration 21, or by `put_computed`), in one `INSERT ... ON CONFLICT DO NOTHING`; an existing check is left as it is. The engine writes it once, on the first current read that finds such a version fresh. The header of migration 21 says no row is made on a read; this method, added after it, is the one exception.
+  - `held_check`: the computed version answering a cell as of an instant, with its check, in one statement.
+  - `high_water`: the high-water of a lineage, current or as of an instant, in one statement.
+  - `record_checked`: moves the check of a version found fresh again.
+  - `seq_horizon`: an order number below which every version is committed.
+- **New types.** `Lineage`, `CheckRow`, `HighWater`.
+- **Public API.** Additions only, in `public-api.txt`.
+
 ## 0.7.3
 
 Patch: the change marker (CONTRACT-patch-0.6.1 item 6; decided 28 Nov, with its second and third rounds). Additive, with migrations 20 (PostgreSQL) and 16 (SQLite), which add one table and triggers and change no stored row. A store at 0.7.3 requires migration 20 / 16 before the marker call; the calls of 0.7.2 are unchanged.
