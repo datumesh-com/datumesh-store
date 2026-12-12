@@ -2,7 +2,9 @@
 
 All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
-## 0.8.0
+## 0.8.0 (2026-12-12)
+
+Built against datumesh-core 0.4.0 from crates.io (no path or patch dependency; `Cargo.lock` pins it).
 
 Minor: includes 0.7.4's freshness walk (below), and adds the units, integer, year and month types (CONTRACT-units-year-integer 6.3; datumesh-core 0.4.0, spec-0.7.3). Requires datumesh-core 0.4.0, whose `Type` and `Scalar` gained three variants (`integer`, `year`, `month`); both are `#[non_exhaustive]` from that release, so a later type is additive. Migrations 22 (PostgreSQL) and 18 (SQLite): the typed-argument index takes the three types. No stored row changes, and the store's own API is unchanged.
 
