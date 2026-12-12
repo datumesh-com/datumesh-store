@@ -37,7 +37,7 @@ fn check(name: &str, source: &str) -> (bool, String) {
         dir.join("Cargo.toml"),
         format!(
             "[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n\
-             [dependencies]\ndatumesh-store = {{ path = {:?} }}\ndatumesh-core = \"0.3\"\n\n[workspace]\n",
+             [dependencies]\ndatumesh-store = {{ path = {:?} }}\ndatumesh-core = \"0.4\"\n\n[workspace]\n",
             manifest.to_str().unwrap()
         ),
     )
