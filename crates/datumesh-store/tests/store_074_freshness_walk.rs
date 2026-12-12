@@ -224,12 +224,17 @@ fn code_of(sql: &str) -> String {
     sql.lines().map(|l| l.split("--").next().unwrap()).collect::<Vec<_>>().join("\n").to_lowercase()
 }
 
-/// The migration is the last, adds the one table, and its statements hold no trigger, no foreign key and no change to
-/// an existing table; its header names `computed_checks` as the one table that is not append-only.
-fn the_migration_is_the_last_and_adds_no_trigger_and_no_foreign_key(b: Backend) {
+/// The migration is number 21 on PostgreSQL and 17 on SQLite (its number, not its place in the list), adds the one
+/// table, and its statements hold no trigger, no foreign key and no change to an existing table; its header names
+/// `computed_checks` as the one table that is not append-only.
+fn the_migration_is_21_or_17_and_adds_no_trigger_and_no_foreign_key(b: Backend) {
     let (i, m) = the_migration(b);
-    assert_eq!(i + 1, migrations_of(b).len(), "{}: the freshness migration is the last", m.name);
-    assert_eq!(m.version as usize, i + 1);
+    let number = match b {
+        Backend::Pg => 21,
+        Backend::Sqlite => 17,
+    };
+    assert_eq!(i + 1, number, "{}: the freshness migration is number {number}", m.name);
+    assert_eq!(m.version as usize, number);
     let code = code_of(m.sql);
     for bad in ["trigger", "references", "foreign key", "drop ", "delete ", "update ", "alter table", "rule "] {
         assert!(!code.contains(bad), "{}: `{bad}` in its statements", m.name);
@@ -760,7 +765,7 @@ fn seq_horizon_stays_below_a_version_still_being_written(b: Backend) {
 }
 
 backends!(
-    the_migration_is_the_last_and_adds_no_trigger_and_no_foreign_key,
+    the_migration_is_21_or_17_and_adds_no_trigger_and_no_foreign_key,
     the_migrated_database_has_no_new_trigger_and_no_foreign_key,
     the_migration_applies_on_a_store_with_rows_and_old_versions_have_no_check,
     a_check_row_round_trips_with_born_and_checked_values,
