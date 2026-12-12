@@ -120,16 +120,22 @@ impl Pattern {
     }
 }
 
+/// Whether a type's values are compared as decimals: a number and an integer (core 0.4.0), in
+/// `cell_args.num` and in the sort keys. Every other type compares by its lexical form.
+pub(crate) fn is_numeric(ty: &str) -> bool {
+    ty == "number" || ty == "integer"
+}
+
 /// Key tuples of `type:value` items, compared item by item in each type's order (SPEC
-/// 15.13): numbers numerically, everything else by its lexical form as bytes (dates and
-/// instants are fixed width, so chronologically; strings by code point; `false` before
-/// `true`; blobs as text). Items of different types (cells of one function hash whose
-/// receipts disagree on an argument's type) by type name.
+/// 15.13): numbers and integers numerically, everything else by its lexical form as bytes
+/// (dates and instants are fixed width, so chronologically; strings by code point; `false`
+/// before `true`; blobs as text; years and months as text). Items of different types (cells
+/// of one function hash whose receipts disagree on an argument's type) by type name.
 pub(crate) fn cmp_keys(a: &[String], b: &[String]) -> std::cmp::Ordering {
     for (x, y) in a.iter().zip(b) {
         let (tx, vx) = x.split_once(':').unwrap_or(("", x));
         let (ty, vy) = y.split_once(':').unwrap_or(("", y));
-        let o = tx.cmp(ty).then_with(|| if tx == "number" { cmp_decimal(vx, vy) } else { vx.cmp(vy) });
+        let o = tx.cmp(ty).then_with(|| if is_numeric(tx) { cmp_decimal(vx, vy) } else { vx.cmp(vy) });
         if o.is_ne() {
             return o;
         }
@@ -236,7 +242,7 @@ fn successor(v: &[u8]) -> Option<Vec<u8>> {
 pub(crate) fn sort_item(ty: &str, value: &str) -> Vec<u8> {
     let mut out = Vec::new();
     push_escaped(&mut out, ty.as_bytes());
-    if ty == "number" {
+    if is_numeric(ty) {
         push_decimal(&mut out, value);
     } else {
         push_escaped(&mut out, value.as_bytes());

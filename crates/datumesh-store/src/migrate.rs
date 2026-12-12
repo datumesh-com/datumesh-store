@@ -102,6 +102,7 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0021_freshness_walk.sql",
         sql: include_str!("../migrations/0021_freshness_walk.sql"),
     },
+    Migration { version: 22, name: "0022_units_types.sql", sql: include_str!("../migrations/0022_units_types.sql") },
 ];
 
 const TRACKING: &str = "CREATE TABLE IF NOT EXISTS datumesh_schema_migrations (
@@ -352,6 +353,11 @@ pub mod sqlite {
             version: 17,
             name: "0017_freshness_walk.sql",
             sql: include_str!("../migrations/sqlite/0017_freshness_walk.sql"),
+        },
+        Migration {
+            version: 18,
+            name: "0018_units_types.sql",
+            sql: include_str!("../migrations/sqlite/0018_units_types.sql"),
         },
     ];
 

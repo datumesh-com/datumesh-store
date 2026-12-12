@@ -3316,7 +3316,7 @@ impl Pattern {
         let (base, d_name, d_ty, d_lo, d_hi) = match drive {
             None => (Q::SliceValuesAll, "", "", "", ""),
             Some(a) => {
-                let q = if a.ty == "number" { Q::SliceValuesNum } else { Q::SliceValuesText };
+                let q = if crate::slices::is_numeric(&a.ty) { Q::SliceValuesNum } else { Q::SliceValuesText };
                 (q, a.name.as_str(), a.ty.as_str(), a.lo.as_str(), a.hi.as_str())
             }
         };
@@ -3385,7 +3385,7 @@ impl Pattern {
         let (base, d_name, d_ty, d_lo, d_hi) = match drive {
             None => (Q::SliceValuesAll, "", "", "", ""),
             Some(a) => {
-                let q = if a.ty == "number" { Q::SliceValuesNum } else { Q::SliceValuesText };
+                let q = if crate::slices::is_numeric(&a.ty) { Q::SliceValuesNum } else { Q::SliceValuesText };
                 (q, a.name.as_str(), a.ty.as_str(), a.lo.as_str(), a.hi.as_str())
             }
         };
@@ -3463,7 +3463,7 @@ impl Pattern {
         let (base, d_name, d_ty, d_lo, d_hi) = match drive {
             None => (Q::SliceValuesAll, "", "", "", ""),
             Some(a) => {
-                let q = if a.ty == "number" { Q::SliceValuesNum } else { Q::SliceValuesText };
+                let q = if crate::slices::is_numeric(&a.ty) { Q::SliceValuesNum } else { Q::SliceValuesText };
                 (q, a.name.as_str(), a.ty.as_str(), a.lo.as_str(), a.hi.as_str())
             }
         };
@@ -3510,7 +3510,7 @@ impl Pattern {
         let (q, d_name, d_ty, d_lo, d_hi) = match drive {
             None => (Q::ComputedCellsAll, "", "", "", ""),
             Some(a) => {
-                let q = if a.ty == "number" { Q::ComputedCellsNum } else { Q::ComputedCellsText };
+                let q = if crate::slices::is_numeric(&a.ty) { Q::ComputedCellsNum } else { Q::ComputedCellsText };
                 (q, a.name.as_str(), a.ty.as_str(), a.lo.as_str(), a.hi.as_str())
             }
         };
@@ -3552,7 +3552,7 @@ impl Pattern {
         let (q, d_name, d_ty, d_lo, d_hi) = match drive {
             None => (Q::MemberHashesAll, "", "", "", ""),
             Some(a) => {
-                let q = if a.ty == "number" { Q::MemberHashesNum } else { Q::MemberHashesText };
+                let q = if crate::slices::is_numeric(&a.ty) { Q::MemberHashesNum } else { Q::MemberHashesText };
                 (q, a.name.as_str(), a.ty.as_str(), a.lo.as_str(), a.hi.as_str())
             }
         };
@@ -3639,7 +3639,8 @@ impl Pattern {
                     c.client.query_one(&st, &[&self.fn_hash]).db()?.try_get(0).db()
                 }
                 Some(a) => {
-                    let st = c.stmt(if a.ty == "number" { Q::SliceProbeNum } else { Q::SliceProbeText })?;
+                    let st =
+                        c.stmt(if crate::slices::is_numeric(&a.ty) { Q::SliceProbeNum } else { Q::SliceProbeText })?;
                     c.client.query_one(&st, &[&self.fn_hash, &a.name, &a.ty, &a.lo, &a.hi]).db()?.try_get(0).db()
                 }
             }
@@ -3670,7 +3671,7 @@ impl Pattern {
         let (q, d_name, d_ty, d_lo, d_hi) = match drive {
             None => (qs[0], "", "", "", ""),
             Some(a) => {
-                let q = if a.ty == "number" { qs[2] } else { qs[1] };
+                let q = if crate::slices::is_numeric(&a.ty) { qs[2] } else { qs[1] };
                 (q, a.name.as_str(), a.ty.as_str(), a.lo.as_str(), a.hi.as_str())
             }
         };

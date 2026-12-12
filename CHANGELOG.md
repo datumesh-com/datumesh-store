@@ -2,6 +2,14 @@
 
 All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
+## 0.8.0
+
+Minor: includes 0.7.4's freshness walk (below), and adds the units, integer, year and month types (CONTRACT-units-year-integer 6.3; datumesh-core 0.4.0, spec-0.7.3). Requires datumesh-core 0.4.0, whose `Type` and `Scalar` gained three variants (`integer`, `year`, `month`); both are `#[non_exhaustive]` from that release, so a later type is additive. Migrations 22 (PostgreSQL) and 18 (SQLite): the typed-argument index takes the three types. No stored row changes, and the store's own API is unchanged.
+
+- **Integers index as numbers.** `cell_args.type` takes `integer`. An integer's sort key (both backends), and its exact `num` on PostgreSQL, are a number's, so a range over an integer argument compares numerically and `cell_args_num` covers it. `datumesh_sort_item` and `slices::sort_item` treat `integer` as `number`.
+- **Years and months as text.** `year` and `month` are text in the index and sort as strings, as dates do.
+- **Migrations per backend.** PostgreSQL 22 replaces the two CHECKs of `cell_args`, rebuilds `cell_args_num` over both numeric types and replaces the sort and index functions. SQLite 18 rebuilds `cell_args` (SQLite cannot alter a CHECK) with its triggers and index put back as they were. A store at 0.8.0 requires migration 22 / 18 (0.7.4's freshness walk keeps 21 / 17, applied first).
+
 ## 0.7.4
 
 Patch: the freshness walk (CONTRACT-freshness-walk; ruling 17 of 5 Dec). Additive, with migrations 21 (PostgreSQL) and 17 (SQLite), which add three tables (`computed_checks`, `function_marks`, `binding_records`; the last two are filled from the rows already held) and change no existing row. A store at 0.7.4 requires migration 21 / 17 before the new calls; the calls of 0.7.3 are unchanged.
