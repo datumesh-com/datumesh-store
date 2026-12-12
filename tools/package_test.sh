@@ -1,7 +1,7 @@
 #!/bin/sh
 # Packaging test: `cargo package --workspace`, unpack both .crate files in a fresh
 # directory, build a new project that depends on the packaged datumesh-store (and
-# datumesh-core 0.3.4 from crates.io) and run the README examples: the first against
+# datumesh-core 0.4.0 from crates.io) and run the README examples: the first against
 # PostgreSQL 16 in a database of its own (an empty one: the example makes the schema through
 # the store, and names no `postgres` type), the second on a new SQLite file (twice each:
 # idempotent); build the packaged command (with the packaged library patched in) and run
@@ -54,7 +54,7 @@ if tar tzf "$work/datumesh-store-$version.crate" | grep -E '\.(pem|crt|key)$|/te
 fi
 tar tzf "$work/datumesh-store-$version.crate" | grep -q 'migrations/sqlite/0001_initial.sql' \
   || { echo "the SQLite migrations are not packaged" >&2; exit 1; }
-printf '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\ndefault-run = "app"\n\n[dependencies]\ndatumesh-store = { path = "../datumesh-store-%s" }\ndatumesh-core = "0.3.4"\n' "$version" > "$work/app/Cargo.toml"
+printf '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\ndefault-run = "app"\n\n[dependencies]\ndatumesh-store = { path = "../datumesh-store-%s" }\ndatumesh-core = "0.4.0"\n' "$version" > "$work/app/Cargo.toml"
 printf '[patch.crates-io]\ndatumesh-store = { path = "../datumesh-store-%s" }\n' "$version" > "$work/datumesh-store-cli-$version/.cargo/config.toml"
 
 psql_admin "CREATE DATABASE $db"
