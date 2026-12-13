@@ -2,9 +2,11 @@
 
 All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
-## 0.8.1 (unreleased)
+## 0.8.1 (2026-12-13)
 
 Patch: `SqliteStore` overrides `Store::put_cells` (piece 3, CONTRACT-piece3-final.md). No new API; `public-api.txt` does not change; no migration.
+
+Measured, with datumesh-local 0.6.1's `import-table --publish` of a 100,000-row table into a fresh home (release build, 2 CPUs, 4 GB): a median of 375 cells a second over 5 runs (363–393), against 165 over 3 runs (161–166) with store 0.8.0 and local 0.6.0. That is 2.3 times, not the 3–4 times the profile had suggested.
 
 - **One transaction a call.** One `BEGIN IMMEDIATE`..`COMMIT` per `put_cells` call, each item under a savepoint, committed with the store's sync setting (so durable when the call returns, unless the store was opened with `durable(false)`). A 1,000-cell call, which http 0.7.0 makes, was 2,000 commits through the trait's default.
 - **The default's results.** The same hashes, rows and errors as the default's loop (`put_receipt`, then `put_version`, in item order). The first failing item ends the call: the items before it are kept, nothing after it is written, and its error is the call's. One deliberate difference: the failing item leaves nothing of itself, so its receipt is rolled back with it (the default's loop keeps a receipt whose version failed).
