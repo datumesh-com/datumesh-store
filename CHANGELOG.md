@@ -2,6 +2,16 @@
 
 All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
+## 0.8.1 (unreleased)
+
+Patch: `SqliteStore` overrides `Store::put_cells` (piece 3, CONTRACT-piece3-final.md). No new API; `public-api.txt` does not change; no migration.
+
+- **One transaction a call.** One `BEGIN IMMEDIATE`..`COMMIT` per `put_cells` call, each item under a savepoint, committed with the store's sync setting (so durable when the call returns, unless the store was opened with `durable(false)`). A 1,000-cell call, which http 0.7.0 makes, was 2,000 commits through the trait's default.
+- **The default's results.** The same hashes, rows and errors as the default's loop (`put_receipt`, then `put_version`, in item order). The first failing item ends the call: the items before it are kept, nothing after it is written, and its error is the call's. One deliberate difference: the failing item leaves nothing of itself, so its receipt is rolled back with it (the default's loop keeps a receipt whose version failed).
+- **Less work a cell.** Each receipt is parsed once, and its fields go to the version write instead of the stored bytes being read and parsed again. The schema probes and the signers' key documents are read once a call, not once a cell.
+- **Verified on threads.** The receipts are verified on worker threads before the transaction (a receipt already stored is still not refused for a bad signature, as before; a suspended namespace is still refused).
+- **PostgreSQL** keeps its own `put_cells` (one transaction since 0.4.3).
+
 ## 0.8.0 (2026-12-12)
 
 Built against datumesh-core 0.4.0 from crates.io (no path or patch dependency; `Cargo.lock` pins it).

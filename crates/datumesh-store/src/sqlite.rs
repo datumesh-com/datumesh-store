@@ -21,9 +21,9 @@ use crate::slices::{check_entry, cmp_keys, is_hash, is_instant, version_slice, C
 use crate::sqlite_sql::L;
 use crate::{
     later_than, not_canonical_class, parse_receipt, stored_value, unbound, Binding, CatalogEntry, CatalogEntryExt,
-    CatalogKind, ClassBinding, Dictionary, DictionaryValue, Embedding, FacetedEntry, FunctionTest, Hit, KeyValue,
-    MemberSet, Namespace, PendingEmbedding, SliceMember, SliceValue, Store, Summary, SummaryEntry, TestSummary,
-    Version, FIND_MISSES_CAP, WITHDRAWN_VALUE,
+    CatalogKind, CellWrite, ClassBinding, Dictionary, DictionaryValue, Embedding, FacetedEntry, FunctionTest, Hit,
+    KeyValue, MemberSet, Namespace, PendingEmbedding, SliceMember, SliceValue, Store, Summary, SummaryEntry,
+    TestSummary, Version, FIND_MISSES_CAP, WITHDRAWN_VALUE,
 };
 use crate::{ListedHost, Listing, ListingWrite};
 use datumesh_core::json::{self, Value};
@@ -408,6 +408,102 @@ pub(crate) fn write<T>(c: &Connection, f: impl FnOnce(&Connection) -> Result<T>)
 }
 
 impl SqliteStore {
+    /// One item of `put_cells`, in the call's transaction: `put_receipt` and then `put_version`, from the parsed
+    /// receipt (the checks and the errors are theirs, in their order).
+    fn put_cell_in(&self, c: &Connection, st: &mut CallState, w: &CellWrite<'_>, prep: Prepared) -> Result<String> {
+        let Prepared { p, entries, inputs, args, verdict } = prep;
+        let p = &p;
+        // Idempotent: the very receipt already stored verified when it was stored.
+        let stored = get_bytes(c, L::ReceiptGet, &p.hash)?;
+        if stored.as_deref() != Some(p.canonical.as_slice()) {
+            // No new writes under a suspended namespace.
+            if let Some(since) = st.suspended_since(c, &p.host)? {
+                return Err(Error::NamespaceSuspended { host: p.host.clone(), suspended_at: since });
+            }
+            verdict?;
+            if stored.is_some() {
+                return Err(Error::Conflict { hash: p.hash.clone() });
+            }
+            insert_receipt_rows(c, p, &entries, &inputs, &args)?;
+        }
+        let Some((cell_id, tx)) = w.version else { return Ok(p.hash.clone()) };
+        check_hex(cell_id, 64, "cell_id")?;
+        check_instant(tx, "tx")?;
+        let has = st.recorded_schema;
+        let receipt_hash = p.hash.as_str();
+        let latest_now =
+            get_strings(c, if has { L::VersionLatestTx } else { L::VersionLatestTxLegacy }, cell_id)?.pop();
+        let recorded = if has {
+            let base = crate::recorded_at(self.options.recording_clock.as_ref().map(|c| &c.0), tx);
+            match &latest_now {
+                Some(l) => crate::later_of(&base, &crate::instant_after(l)),
+                None => base,
+            }
+        } else {
+            tx.to_string()
+        };
+        // No new versions of a receipt signed by a suspended namespace.
+        if let Some(since) = st.suspended_since(c, &p.host)? {
+            return Err(Error::NamespaceSuspended { host: p.host.clone(), suspended_at: since });
+        }
+        if p.cell_id != cell_id {
+            return Err(Error::Mismatch { what: "cell_id", expected: cell_id.to_string(), found: p.cell_id.clone() });
+        }
+        if p.tx != tx {
+            return Err(Error::Mismatch { what: "tx", expected: tx.to_string(), found: p.tx.clone() });
+        }
+        if let Some(held) = c
+            .prepare_cached(L::VersionAt.sql())
+            .db()?
+            .query_row(rusqlite::params![cell_id, tx], |r| r.get::<_, String>(0))
+            .optional()
+            .db()?
+        {
+            if held == receipt_hash {
+                return Ok(p.hash.clone());
+            }
+            return Err(Error::NotLater {
+                what: "version",
+                key: cell_id.to_string(),
+                given: tx.to_string(),
+                latest: tx.to_string(),
+            });
+        }
+        if let Some(l) = get_strings(c, L::VersionLatestSigned, cell_id)?.pop() {
+            if tx <= l.as_str() {
+                return Err(Error::NotLater {
+                    what: "version",
+                    key: cell_id.to_string(),
+                    given: tx.to_string(),
+                    latest: l,
+                });
+            }
+        }
+        if let Some(l) = &latest_now {
+            if recorded.as_str() <= l.as_str() {
+                return Err(Error::NotLater {
+                    what: "version",
+                    key: cell_id.to_string(),
+                    given: recorded.clone(),
+                    latest: l.clone(),
+                });
+            }
+        }
+        if has {
+            exec(c, L::VersionPut, rusqlite::params![cell_id, tx, receipt_hash, recorded])?;
+            if st.marks {
+                let seq: i64 =
+                    c.query_row("SELECT seq FROM versions WHERE rowid = last_insert_rowid()", [], |r| r.get(0)).db()?;
+                mark_version(c, cell_id, &recorded, seq)?;
+            }
+        } else {
+            exec(c, L::VersionPutLegacy, rusqlite::params![cell_id, tx, receipt_hash])?;
+        }
+        Ok(p.hash.clone())
+    }
+}
+
+impl SqliteStore {
     /// The receipt hashes of the members of `slice` as of `asof`, at most `limit`, in no particular order
     /// (decided 27 Nov, B6): one statement; with a `deadline`, a progress handler stops it past the deadline
     /// (the call then fails with [`Error::Timeout`]).
@@ -739,6 +835,110 @@ fn has_marks(c: &Connection) -> Result<bool> {
         })
         .db()?;
     Ok(n == 1)
+}
+
+/// One typed argument row of a receipt's cell: name, type, lexical form, sort key.
+type ArgRow = (String, &'static str, String, String);
+
+/// What a receipt's rows are made of: its slice entries and its inputs (sorted, without duplicates) and its
+/// cell's typed arguments. A receipt's cell with an open argument is refused.
+fn receipt_rows(p: &crate::Parsed) -> Result<(Vec<String>, Vec<String>, Vec<ArgRow>)> {
+    let (mut entries, mut inputs) = (p.entries.clone(), p.inputs.clone());
+    entries.sort();
+    entries.dedup();
+    inputs.sort();
+    inputs.dedup();
+    let mut args = Vec::with_capacity(p.cell.args.len());
+    for (name, a) in &p.cell.args {
+        let Some(s) = a.scalar() else {
+            return Err(Error::Invalid(datumesh_core::Error::new(
+                ErrorCode::Schema,
+                "$.cell.args",
+                "a receipt's cell has no open argument",
+            )));
+        };
+        let ty = s.ty().as_str();
+        args.push((name.clone(), ty, s.lexical().to_string(), sort_key(ty, s.lexical())));
+    }
+    Ok((entries, inputs, args))
+}
+
+/// Inserts a verified receipt's rows (the caller holds the write lock and has seen it is not stored).
+fn insert_receipt_rows(
+    c: &Connection,
+    p: &crate::Parsed,
+    entries: &[String],
+    inputs: &[String],
+    args: &[ArgRow],
+) -> Result<()> {
+    let cell = &p.cell;
+    // A withdrawal has no value: its columns are the empty text (0.6.0).
+    let (value_type, value) = match &p.value {
+        Some((ty, lexical)) => (ty.as_str(), lexical.as_str()),
+        None => (WITHDRAWN_VALUE, WITHDRAWN_VALUE),
+    };
+    exec(
+        c,
+        L::ReceiptPut,
+        rusqlite::params![p.hash, p.canonical, p.cell_id, p.tx, cell.fn_hash, p.publisher, p.asof, value_type, value],
+    )?;
+    for i in inputs {
+        exec(c, L::EdgePut, rusqlite::params![p.hash, i])?;
+    }
+    for e in entries {
+        exec(c, L::SliceEdgePut, rusqlite::params![p.hash, e])?;
+    }
+    if !exists(c, L::CellExists, &p.cell_id)? {
+        exec(c, L::CellPut, rusqlite::params![p.cell_id, cell.fn_hash, cell.ns, cell.fn_name, args.len() as i64])?;
+        for (name, ty, value, key) in args {
+            exec(c, L::CellArgPut, rusqlite::params![p.cell_id, name, ty, value, key, cell.fn_hash])?;
+        }
+    }
+    Ok(())
+}
+
+/// A receipt of a `put_cells` call, read once (0.8.1): parsed, its rows made, and (on a worker thread, before the
+/// write transaction) verified.
+struct Prepared {
+    p: crate::Parsed,
+    entries: Vec<String>,
+    inputs: Vec<String>,
+    args: Vec<ArgRow>,
+    verdict: Result<()>,
+}
+
+/// `f` over `items`, in order, on up to the machine's threads (inline for a small call).
+fn par_map<A: Sync, B: Send>(items: &[A], f: impl Fn(&A) -> B + Sync) -> Vec<B> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(items.len() / 32 + 1);
+    if threads <= 1 {
+        return items.iter().map(f).collect();
+    }
+    let size = items.len().div_ceil(threads);
+    std::thread::scope(|s| {
+        let f = &f;
+        let handles: Vec<_> =
+            items.chunks(size).map(|chunk| s.spawn(move || chunk.iter().map(f).collect::<Vec<B>>())).collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+    })
+}
+
+/// The state of one `put_cells` call's transaction: what is probed once and what is read once a host.
+struct CallState {
+    recorded_schema: bool,
+    marks: bool,
+    /// Per signer host: when its namespace was suspended, if it was.
+    suspended: std::collections::HashMap<String, Option<String>>,
+}
+
+impl CallState {
+    fn suspended_since(&mut self, c: &Connection, host: &str) -> Result<Option<String>> {
+        if let Some(s) = self.suspended.get(host) {
+            return Ok(s.clone());
+        }
+        let since = read_namespace(c, host)?.and_then(|n| n.suspended_at);
+        self.suspended.insert(host.to_string(), since.clone());
+        Ok(since)
+    }
 }
 
 /// The function mark of the version of `cell_id` recorded at `recorded` with order number `seq` (see
@@ -1259,26 +1459,9 @@ impl Store for SqliteStore {
         let p = parse_receipt(bytes)?;
         let canonical = p.canonical.clone();
         let hash = p.hash.clone();
-        let cell = &p.cell;
         let cell_id = p.cell_id.clone();
         let host = p.host.clone();
-        let (mut entries, mut inputs) = (p.entries.clone(), p.inputs.clone());
-        entries.sort();
-        entries.dedup();
-        inputs.sort();
-        inputs.dedup();
-        let mut args = Vec::with_capacity(cell.args.len());
-        for (name, a) in &cell.args {
-            let Some(s) = a.scalar() else {
-                return Err(Error::Invalid(datumesh_core::Error::new(
-                    ErrorCode::Schema,
-                    "$.cell.args",
-                    "a receipt's cell has no open argument",
-                )));
-            };
-            let ty = s.ty().as_str();
-            args.push((name.clone(), ty, s.lexical().to_string(), sort_key(ty, s.lexical())));
-        }
+        let (entries, inputs, args) = receipt_rows(&p)?;
         self.run("put_receipt", |c| {
             // Idempotent: the very receipt already stored verified when it was stored.
             if let Some(stored) = get_bytes(c, L::ReceiptGet, &hash)? {
@@ -1307,43 +1490,7 @@ impl Store for SqliteStore {
                 if let Some(stored) = get_bytes(c, L::ReceiptGet, &hash)? {
                     return if stored == canonical { Ok(()) } else { Err(Error::Conflict { hash: hash.clone() }) };
                 }
-                // A withdrawal has no value: its columns are the empty text (0.6.0).
-                let (value_type, value) = match &p.value {
-                    Some((ty, lexical)) => (ty.as_str(), lexical.as_str()),
-                    None => (WITHDRAWN_VALUE, WITHDRAWN_VALUE),
-                };
-                exec(
-                    c,
-                    L::ReceiptPut,
-                    rusqlite::params![
-                        hash,
-                        canonical,
-                        cell_id,
-                        p.tx,
-                        cell.fn_hash,
-                        p.publisher,
-                        p.asof,
-                        value_type,
-                        value
-                    ],
-                )?;
-                for i in &inputs {
-                    exec(c, L::EdgePut, rusqlite::params![hash, i])?;
-                }
-                for e in &entries {
-                    exec(c, L::SliceEdgePut, rusqlite::params![hash, e])?;
-                }
-                if !exists(c, L::CellExists, &cell_id)? {
-                    exec(
-                        c,
-                        L::CellPut,
-                        rusqlite::params![cell_id, cell.fn_hash, cell.ns, cell.fn_name, args.len() as i64],
-                    )?;
-                    for (name, ty, value, key) in &args {
-                        exec(c, L::CellArgPut, rusqlite::params![cell_id, name, ty, value, key, cell.fn_hash])?;
-                    }
-                }
-                Ok(())
+                insert_receipt_rows(c, &p, &entries, &inputs, &args)
             })?;
             self.bound_wal(c);
             Ok(())
@@ -1476,6 +1623,113 @@ impl Store for SqliteStore {
         })?;
         tracing::debug!(target: "datumesh_store", cell_id, tx, receipt_hash, "put_version");
         Ok(())
+    }
+
+    /// One transaction a call (0.8.1): each item under a savepoint, with the checks and the errors of `put_receipt`
+    /// and `put_version`. The receipts are read once, and verified on worker threads before the transaction. The
+    /// first failing item ends the call: the items before it are committed (durably, as every commit of this
+    /// store), it leaves nothing of itself, nothing after it is written, and its error is the call's.
+    fn put_cells(&self, items: &[CellWrite<'_>]) -> Result<Vec<String>> {
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Read each receipt once (steps 1-4), on threads.
+        let mut prepared: Vec<Result<Prepared>> = par_map(items, |w| {
+            let p = parse_receipt(w.receipt)?;
+            let (entries, inputs, args) = receipt_rows(&p)?;
+            Ok(Prepared { p, entries, inputs, args, verdict: Ok(()) })
+        });
+        // The signers' key documents, once a host.
+        let mut keys: std::collections::HashMap<String, Keys> = std::collections::HashMap::new();
+        {
+            let hosts: std::collections::BTreeSet<&str> =
+                prepared.iter().filter_map(|r| r.as_ref().ok()).map(|r| r.p.host.as_str()).collect();
+            if !hosts.is_empty() {
+                self.run("put_cells", |c| {
+                    for host in hosts {
+                        let mut k = Keys::new();
+                        if let Some(ns) = read_namespace(c, host)? {
+                            k.insert_response(host, 200, Some(&ns.keydoc));
+                        }
+                        keys.insert(host.to_string(), k);
+                    }
+                    Ok(())
+                })?;
+            }
+        }
+        // Steps 5-6, on threads, outside the write lock: verifying is the slow part.
+        let work: Vec<(&CellWrite<'_>, &Result<Prepared>)> = items.iter().zip(prepared.iter()).collect();
+        let verdicts: Vec<Result<()>> = par_map(&work, |(w, r)| {
+            let Ok(r) = r else { return Ok(()) };
+            let out = verify(w.receipt, &keys[&r.p.host], None, None);
+            if out.ok {
+                Ok(())
+            } else {
+                Err(Error::Invalid(out.error().unwrap_or_else(|| {
+                    datumesh_core::Error::new(ErrorCode::Signature, "$", "the receipt did not verify")
+                })))
+            }
+        });
+        drop(work);
+        for (r, v) in prepared.iter_mut().zip(verdicts) {
+            if let Ok(r) = r {
+                r.verdict = v;
+            }
+        }
+        let mut hashes = Vec::with_capacity(items.len());
+        let failure = self.run("put_cells", |c| {
+            let (done, failure) = self.locked_write(c, |c| {
+                let any_version = items.iter().any(|w| w.version.is_some());
+                let mut st = CallState {
+                    recorded_schema: any_version
+                        && (self.recorded_schema.load(std::sync::atomic::Ordering::Acquire) || {
+                            let has = c
+                                .prepare_cached(L::HasRecorded.sql())
+                                .db()?
+                                .query_row([], |r| r.get::<_, i64>(0))
+                                .db()?
+                                == 1;
+                            if has {
+                                self.recorded_schema.store(true, std::sync::atomic::Ordering::Release);
+                            }
+                            has
+                        }),
+                    marks: false,
+                    suspended: std::collections::HashMap::new(),
+                };
+                if st.recorded_schema {
+                    st.marks = has_marks(c)?;
+                }
+                let mut done = Vec::with_capacity(items.len());
+                for (w, prep) in items.iter().zip(prepared) {
+                    c.prepare_cached("SAVEPOINT put_cell").db()?.execute([]).db()?;
+                    let one = prep.and_then(|prep| self.put_cell_in(c, &mut st, w, prep));
+                    match one {
+                        Ok(hash) => {
+                            c.prepare_cached("RELEASE put_cell").db()?.execute([]).db()?;
+                            done.push(hash);
+                        }
+                        Err(e) => {
+                            // Nothing of the failing item stays, and nothing after it is written.
+                            let _ = c.execute_batch("ROLLBACK TO put_cell; RELEASE put_cell");
+                            return Ok((done, Some(e)));
+                        }
+                    }
+                }
+                Ok((done, None))
+            })?;
+            self.bound_wal(c);
+            hashes = done;
+            Ok(failure)
+        })?;
+        if let Some(e) = failure {
+            if let Error::Database(_) = &e {
+                tracing::error!(target: "datumesh_store", op = "put_cells", error = %e, "database failure");
+            }
+            return Err(e);
+        }
+        tracing::debug!(target: "datumesh_store", items = items.len(), "put_cells");
+        Ok(hashes)
     }
 
     fn version_asof(&self, cell_id: &str, asof: &str) -> Result<Option<Version>> {
