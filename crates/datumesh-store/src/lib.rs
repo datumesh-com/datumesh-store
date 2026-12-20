@@ -1750,6 +1750,12 @@ pub trait Store: Resolver + sealed::Sealed {
     fn seq_horizon(&self) -> Result<i64> {
         Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
     }
+
+    /// The highest order number taken so far, by a committed version or by one still being written (a number
+    /// taken by a transaction that later rolled back counts too). `None` when this store cannot tell.
+    fn seq_taken(&self) -> Result<Option<i64>> {
+        Ok(None)
+    }
 }
 
 /// The lineage of a computed version, as written by [`Store::put_computed_checked`] (CONTRACT-freshness-walk

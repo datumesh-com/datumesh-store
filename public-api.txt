@@ -567,6 +567,7 @@ pub fn datumesh_store::PgStore::resolve_class(&self, &str, &str) -> datumesh_sto
 pub fn datumesh_store::PgStore::resolve_class_binding(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::ClassBinding>>
 pub fn datumesh_store::PgStore::resolve_name(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::string::String>>
 pub fn datumesh_store::PgStore::seq_horizon(&self) -> datumesh_store::Result<i64>
+pub fn datumesh_store::PgStore::seq_taken(&self) -> datumesh_store::Result<core::option::Option<i64>>
 pub fn datumesh_store::PgStore::set_function_branches(&self, &str, u32, u32) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::set_listing_unreached(&self, &str, core::option::Option<&str>) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::slice_changed_after(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<bool>
@@ -770,6 +771,7 @@ pub fn datumesh_store::SqliteStore::resolve_class(&self, &str, &str) -> datumesh
 pub fn datumesh_store::SqliteStore::resolve_class_binding(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::ClassBinding>>
 pub fn datumesh_store::SqliteStore::resolve_name(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::seq_horizon(&self) -> datumesh_store::Result<i64>
+pub fn datumesh_store::SqliteStore::seq_taken(&self) -> datumesh_store::Result<core::option::Option<i64>>
 pub fn datumesh_store::SqliteStore::set_function_branches(&self, &str, u32, u32) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::set_listing_unreached(&self, &str, core::option::Option<&str>) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::slice_changed_after(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<bool>
@@ -973,6 +975,7 @@ pub fn datumesh_store::Store::resolve_class(&self, &str, &str) -> datumesh_store
 pub fn datumesh_store::Store::resolve_class_binding(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::ClassBinding>>
 pub fn datumesh_store::Store::resolve_name(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::string::String>>
 pub fn datumesh_store::Store::seq_horizon(&self) -> datumesh_store::Result<i64>
+pub fn datumesh_store::Store::seq_taken(&self) -> datumesh_store::Result<core::option::Option<i64>>
 pub fn datumesh_store::Store::set_function_branches(&self, &str, u32, u32) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::set_listing_unreached(&self, &str, core::option::Option<&str>) -> datumesh_store::Result<bool>
 pub fn datumesh_store::Store::slice_changed_after(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<bool>
@@ -1096,6 +1099,7 @@ pub fn datumesh_store::PgStore::resolve_class(&self, &str, &str) -> datumesh_sto
 pub fn datumesh_store::PgStore::resolve_class_binding(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::ClassBinding>>
 pub fn datumesh_store::PgStore::resolve_name(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::string::String>>
 pub fn datumesh_store::PgStore::seq_horizon(&self) -> datumesh_store::Result<i64>
+pub fn datumesh_store::PgStore::seq_taken(&self) -> datumesh_store::Result<core::option::Option<i64>>
 pub fn datumesh_store::PgStore::set_function_branches(&self, &str, u32, u32) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::set_listing_unreached(&self, &str, core::option::Option<&str>) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::slice_changed_after(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<bool>
@@ -1219,6 +1223,7 @@ pub fn datumesh_store::SqliteStore::resolve_class(&self, &str, &str) -> datumesh
 pub fn datumesh_store::SqliteStore::resolve_class_binding(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::ClassBinding>>
 pub fn datumesh_store::SqliteStore::resolve_name(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::seq_horizon(&self) -> datumesh_store::Result<i64>
+pub fn datumesh_store::SqliteStore::seq_taken(&self) -> datumesh_store::Result<core::option::Option<i64>>
 pub fn datumesh_store::SqliteStore::set_function_branches(&self, &str, u32, u32) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::set_listing_unreached(&self, &str, core::option::Option<&str>) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::slice_changed_after(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<bool>

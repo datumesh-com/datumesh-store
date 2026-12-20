@@ -8,6 +8,8 @@ Patch (item 8 of datumesh-local 0.7.1): a default build can keep the descriptor 
 
 - **`Store::put_descriptor_hashed(bytes, expected_hash)`.** Stores a descriptor without the descriptor schema parse (which refuses `lang: python` when core's `python` feature is off), after checking that the SHA-256 of its JCS form equals `expected_hash`. Same rows as `put_descriptor` (descriptor and `descriptor_inputs`). A wrong hash or bytes that are not JSON are refused and nothing is stored. The trait's default is `Error::Unsupported`; `SqliteStore` implements it, `PgStore` keeps the default. `put_descriptor` is unchanged. `public-api.txt` gains the method (on `Store`, `SqliteStore` and `PgStore`); no migration.
 
+- **`Store::seq_taken()`.** The highest order number taken so far, by a committed version or by one still being written (a number taken by a transaction that later rolled back counts too); `None` when the store cannot tell, which is the trait's default. `PgStore` reads `versions_seq` (`last_value`, or one less when not yet called), whatever writers are open; `SqliteStore` returns its `seq_horizon` (one writer). `public-api.txt` gains the method; no migration.
+
 ## 0.8.1 (2026-12-13)
 
 Patch: `SqliteStore` overrides `Store::put_cells` (piece 3, CONTRACT-piece3-final.md). No new API; `public-api.txt` does not change; no migration.

@@ -2327,6 +2327,11 @@ impl Store for SqliteStore {
         })
     }
 
+    fn seq_taken(&self) -> Result<Option<i64>> {
+        // One writer: the highest order number taken is the highest committed.
+        self.seq_horizon().map(Some)
+    }
+
     fn computed_asof(&self, cell_id: &str, asof: &str) -> Result<Option<Version>> {
         self.asof_version("computed_asof", L::ComputedAsof, cell_id, asof)
     }

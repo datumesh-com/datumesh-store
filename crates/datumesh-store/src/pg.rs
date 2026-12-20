@@ -3102,6 +3102,16 @@ impl Store for PgStore {
         })
     }
 
+    fn seq_taken(&self) -> Result<Option<i64>> {
+        self.run("seq_taken", |c| {
+            // A sequence's last value is seen at once, outside any transaction, open writers included.
+            let row = c.client.query_one("SELECT last_value, is_called FROM versions_seq", &[]).db()?;
+            let last: i64 = row.try_get(0).db()?;
+            let called: bool = row.try_get(1).db()?;
+            Ok(Some(if called { last } else { last - 1 }))
+        })
+    }
+
     fn change_marker(&self) -> Result<crate::ChangeMarker> {
         self.run("change_marker", |c| {
             // Each counter is a sequence (migration 20): last_value is O(1) and takes no lock.
