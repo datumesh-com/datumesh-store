@@ -205,7 +205,19 @@ fn pg_a_check_row_writer_open_takes_no_number() {
                FROM computed_versions cv
               WHERE cv.cell_id = $1 AND cv.tx = $2 AND cv.asof = $3 AND cv.receipt_hash = $4
              ON CONFLICT DO NOTHING",
-            &[&w.cell, &day(2), &day(2), &w.rh, &l.fns, &l.names, &l.name_fns, &l.hosts, &l.input_licences, &born, &day(2)],
+            &[
+                &w.cell,
+                &day(2),
+                &day(2),
+                &w.rh,
+                &l.fns,
+                &l.names,
+                &l.name_fns,
+                &l.hosts,
+                &l.input_licences,
+                &born,
+                &day(2),
+            ],
         )
         .unwrap();
     assert_eq!(n, 1, "the check row was written in the open transaction");
