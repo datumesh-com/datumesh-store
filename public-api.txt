@@ -544,6 +544,7 @@ pub fn datumesh_store::PgStore::put_class(&self, &[u8]) -> datumesh_store::Resul
 pub fn datumesh_store::PgStore::put_computed(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_computed_checked(&self, &str, &str, &str, &datumesh_store::Lineage, (i64, &str)) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_descriptor(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
+pub fn datumesh_store::PgStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::PgStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_function_test(&self, &datumesh_store::FunctionTest) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::put_listed_host(&self, &datumesh_store::ListedHost) -> datumesh_store::Result<bool>
@@ -746,6 +747,7 @@ pub fn datumesh_store::SqliteStore::put_class(&self, &[u8]) -> datumesh_store::R
 pub fn datumesh_store::SqliteStore::put_computed(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_computed_checked(&self, &str, &str, &str, &datumesh_store::Lineage, (i64, &str)) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_descriptor(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
+pub fn datumesh_store::SqliteStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::SqliteStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_function_test(&self, &datumesh_store::FunctionTest) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::put_listed_host(&self, &datumesh_store::ListedHost) -> datumesh_store::Result<bool>
@@ -948,6 +950,7 @@ pub fn datumesh_store::Store::put_class(&self, &[u8]) -> datumesh_store::Result<
 pub fn datumesh_store::Store::put_computed(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::put_computed_checked(&self, &str, &str, &str, &datumesh_store::Lineage, (i64, &str)) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::put_descriptor(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
+pub fn datumesh_store::Store::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::Store::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::put_function_test(&self, &datumesh_store::FunctionTest) -> datumesh_store::Result<bool>
 pub fn datumesh_store::Store::put_listed_host(&self, &datumesh_store::ListedHost) -> datumesh_store::Result<bool>
@@ -1070,6 +1073,7 @@ pub fn datumesh_store::PgStore::put_class(&self, &[u8]) -> datumesh_store::Resul
 pub fn datumesh_store::PgStore::put_computed(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_computed_checked(&self, &str, &str, &str, &datumesh_store::Lineage, (i64, &str)) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_descriptor(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
+pub fn datumesh_store::PgStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::PgStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_function_test(&self, &datumesh_store::FunctionTest) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::put_listed_host(&self, &datumesh_store::ListedHost) -> datumesh_store::Result<bool>
@@ -1192,6 +1196,7 @@ pub fn datumesh_store::SqliteStore::put_class(&self, &[u8]) -> datumesh_store::R
 pub fn datumesh_store::SqliteStore::put_computed(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_computed_checked(&self, &str, &str, &str, &datumesh_store::Lineage, (i64, &str)) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_descriptor(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
+pub fn datumesh_store::SqliteStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::SqliteStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_function_test(&self, &datumesh_store::FunctionTest) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::put_listed_host(&self, &datumesh_store::ListedHost) -> datumesh_store::Result<bool>

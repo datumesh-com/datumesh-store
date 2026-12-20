@@ -1453,6 +1453,42 @@ impl Store for SqliteStore {
         Ok(hash)
     }
 
+    fn put_descriptor_hashed(&self, bytes: &[u8], expected_hash: &str) -> Result<String> {
+        let bad = |m: &str| Error::Invalid(datumesh_core::Error::new(ErrorCode::Schema, "$", m));
+        let value = json::parse(bytes).map_err(Error::Invalid)?;
+        let canonical = value.to_jcs();
+        let hash = sha256_hex(&canonical);
+        if hash != expected_hash {
+            return Err(bad("the descriptor does not hash to the expected function hash"));
+        }
+        let mut inputs: Vec<String> = Vec::new();
+        match value.get("inputs") {
+            None => {}
+            Some(Value::Array(items)) => {
+                for i in items {
+                    inputs.push(i.as_str().ok_or_else(|| bad("an input is not a string"))?.to_string());
+                }
+            }
+            Some(_) => return Err(bad("inputs is not an array")),
+        }
+        self.run("put_descriptor_hashed", |c| {
+            let fresh = !exists(c, L::DescriptorExists, &hash)?;
+            if fresh || !inputs.is_empty() {
+                self.locked_write(c, |c| {
+                    exec(c, L::DescriptorPut, rusqlite::params![hash, canonical])?;
+                    for input in &inputs {
+                        exec(c, L::DescriptorInputPut, rusqlite::params![hash, input])?;
+                    }
+                    Ok(())
+                })?;
+                self.bound_wal(c);
+            }
+            Ok(())
+        })?;
+        tracing::debug!(target: "datumesh_store", fn_hash = %hash, "put_descriptor_hashed");
+        Ok(hash)
+    }
+
     fn put_receipt(&self, bytes: &[u8]) -> Result<String> {
         // Steps 1-4 first (a valued receipt or a withdrawal): one that is neither is refused
         // without a query.

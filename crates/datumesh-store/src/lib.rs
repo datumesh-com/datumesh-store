@@ -874,6 +874,16 @@ pub trait Store: Resolver + sealed::Sealed {
     /// Stores a descriptor (checked and canonicalised by the core); returns its function
     /// hash. Idempotent.
     fn put_descriptor(&self, bytes: &[u8]) -> Result<String>;
+    /// Stores a descriptor whose function hash the caller names, without the descriptor schema parse.
+    /// `bytes` must be JSON whose JCS form hashes (SHA-256, lower-case hex) to `expected_hash`; it is stored
+    /// in JCS form, with its `inputs` index as [`put_descriptor`](Store::put_descriptor) does. A wrong hash,
+    /// or bytes that are not JSON, is an error and nothing is stored. Returns the hash. For a descriptor
+    /// this build's core refuses to parse (a Python function in a build without core's `python` feature),
+    /// so that its name can be bound and its cells read; nothing else should use it. The default is
+    /// [`Error::Unsupported`]. Since 0.8.2.
+    fn put_descriptor_hashed(&self, _bytes: &[u8], _expected_hash: &str) -> Result<String> {
+        Err(Error::Unsupported("storing a descriptor by its hash needs a store of 0.8.2".into()))
+    }
     /// Stores a receipt that verifies (SPEC 10.1 steps 1-6) against the key document stored
     /// for its signer host with [`put_namespace`](Store::put_namespace), in canonical form,
     /// with an edge to each of its inputs; returns its hash. An input that is a slice entry
