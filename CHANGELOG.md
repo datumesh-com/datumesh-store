@@ -2,7 +2,7 @@
 
 All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
-## 0.8.2 (unreleased)
+## 0.8.2 (2026-12-22)
 
 Patch (item 8 of datumesh-local 0.7.1): a default build can keep the descriptor of a Python function.
 
