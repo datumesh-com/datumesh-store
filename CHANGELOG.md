@@ -4,6 +4,8 @@ All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
 ## Unreleased
 
+- **Lineage checks of earlier releases are no longer trusted** (migration 23; SQLite 19). A check written by 0.7.4 to 0.8.2 could keep a stale computed value: one born after a version its computation had not read, or over a version signed ahead whose time had come since. `computed_checks` gains the column `mark`; `held_check` hands out only a check this release made and last moved, so an earlier release that still writes to the store is covered too. Such a version is walked once at its next read, and its new check takes the old row. Receipts, versions and the old rows are unchanged. The migration adds one column with a default: no table is rewritten.
+- **`Store::put_computed_many(items)`**, with `ComputedWrite` and `ComputedOutcome`: many computed versions with their checks in one transaction, one outcome for each (written, or a conflict that leaves the others). The trait's default loops over `put_computed_checked`.
 - **`Store::class_bindings_from(at)`.** For each class name the binding as of `at` and every later one, as (name, `tx`, class hash), the hash `None` for a close; by name, then `tx`. One statement. datumesh-http keeps it in memory, following `change_marker`, to say what points at a class. The trait's default is `Error::Unsupported`; both stores implement it. No migration.
 
 ## 0.8.2 (2026-12-22)

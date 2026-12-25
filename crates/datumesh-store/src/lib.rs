@@ -410,6 +410,71 @@ pub struct CellWrite<'a> {
     pub version: Option<(&'a str, &'a str)>,
 }
 
+/// One computed version of [`Store::put_computed_many`]: what [`Store::put_computed_checked`] is given. Since 0.8.3.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug)]
+pub struct ComputedWrite<'a> {
+    /// The computed cell.
+    pub cell_id: &'a str,
+    /// The version's `tx`: its receipt's.
+    pub tx: &'a str,
+    /// The version's receipt, stored already.
+    pub receipt_hash: &'a str,
+    /// The lineage of its check.
+    pub lineage: &'a Lineage,
+    /// The order number and the as-of instant the computation read at.
+    pub born: (i64, &'a str),
+}
+
+impl<'a> ComputedWrite<'a> {
+    /// A computed version and its lineage check.
+    pub fn new(
+        cell_id: &'a str,
+        tx: &'a str,
+        receipt_hash: &'a str,
+        lineage: &'a Lineage,
+        born: (i64, &'a str),
+    ) -> Self {
+        ComputedWrite { cell_id, tx, receipt_hash, lineage, born }
+    }
+
+    /// The checks of its arguments, before the store is asked.
+    pub(crate) fn check(&self) -> Result<()> {
+        check_hex(self.cell_id, 64, "cell_id")?;
+        check_instant(self.tx, "tx")?;
+        check_hex(self.receipt_hash, 64, "receipt_hash")?;
+        check_instant(self.born.1, "born_recorded")?;
+        if self.lineage.names.len() != self.lineage.name_fns.len() {
+            return Err(Error::Invalid(datumesh_core::Error::new(
+                datumesh_core::ErrorCode::Schema,
+                "$",
+                "a lineage's names and their functions differ in number",
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// What became of one item of [`Store::put_computed_many`]. Since 0.8.3.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComputedOutcome {
+    /// The version is stored (now, or before by the same receipt).
+    Written,
+    /// Another receipt is the computed version at the cell, `tx` and as-of: that one is kept, and nothing is written for
+    /// the item ([`Store::put_computed_checked`] answers [`Error::Conflict`]).
+    Conflict,
+}
+
+/// A conflict as an outcome; any other error stays one.
+pub(crate) fn outcome_of<T>(r: Result<T>) -> Result<ComputedOutcome> {
+    match r {
+        Ok(_) => Ok(ComputedOutcome::Written),
+        Err(Error::Conflict { .. }) => Ok(ComputedOutcome::Conflict),
+        Err(e) => Err(e),
+    }
+}
+
 impl<'a> CellWrite<'a> {
     /// A cell write of `receipt` and, when `version` is `Some((cell_id, tx))`, its version.
     pub fn new(receipt: &'a [u8], version: Option<(&'a str, &'a str)>) -> Self {
@@ -1704,10 +1769,22 @@ pub trait Store: Resolver + sealed::Sealed {
         Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
     }
 
+    /// [`put_computed_checked`](Store::put_computed_checked) for each item, in order; one outcome for each. Both stores
+    /// write a call in one transaction: an error (an item whose receipt is not stored) leaves none of its versions, a
+    /// conflict only its own. It takes no order number of `versions`. This default loops, and the items before an error
+    /// stay. Since 0.8.3.
+    fn put_computed_many(&self, items: &[ComputedWrite<'_>]) -> Result<Vec<ComputedOutcome>> {
+        items
+            .iter()
+            .map(|w| outcome_of(self.put_computed_checked(w.cell_id, w.tx, w.receipt_hash, w.lineage, w.born)))
+            .collect()
+    }
+
     /// Writes the lineage check of an existing computed version (`cell_id`, `tx`, `asof`) whose receipt is
-    /// `receipt_hash`, when it has none (a version made before migration 21, or by [`Store::put_computed`], found
+    /// `receipt_hash`, when it has none (or, since 0.8.3, one of an earlier release, which is no longer trusted: see
+    /// `held_check`) (a version made before migration 21, or by [`Store::put_computed`], found
     /// fresh by a recheck): the lineage as given, born and checked both `born`. One statement,
-    /// `INSERT ... ON CONFLICT DO NOTHING`: a check that exists is left as it is. Writes nothing where no such version
+    /// `INSERT ... ON CONFLICT`: a trusted check that exists is left as it is. Writes nothing where no such version
     /// exists, or another receipt is at the key (Ok). Arguments are checked as [`Store::put_computed_checked`] checks
     /// them ([`Error::Invalid`]). Since 0.7.4. The default is [`Error::Unsupported`].
     fn put_check_if_absent(
@@ -1727,6 +1804,10 @@ pub trait Store: Resolver + sealed::Sealed {
     /// one statement, so that a held read is two statements (this, then [`Store::high_water`]). `None` when the cell
     /// has no computed version as of `asof`; the check is `None` when the version has none (a version made before
     /// migration 21, or by [`Store::put_computed`]; judged by the walk). Since 0.7.4.
+    ///
+    /// Since 0.8.3 (migration 23, SQLite's 19) a check is handed out only when this release or a later one made it and
+    /// last moved it: those of earlier releases could cover a version they had not read, or one that answers only later.
+    /// Their versions are given without a check.
     fn held_check(&self, cell_id: &str, asof: &str) -> Result<Option<(Version, Option<CheckRow>)>> {
         let _ = (cell_id, asof);
         Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
