@@ -479,14 +479,20 @@ statements! {
     ComputedGet = "SELECT receipt_hash FROM computed_versions WHERE cell_id = $1 AND tx = $2 AND asof = $3"
         => [TEXT, TEXT, TEXT];
     // A check for an existing computed version that has none (store 0.7.4): nothing when the version is absent or
-    // another receipt's, and nothing when a check exists.
+    // another receipt's, and nothing when a check exists that is trusted (its mark, migration 23).
     CheckIfAbsent = "INSERT INTO computed_checks (cell_id, tx, asof, receipt_hash, fns, names, name_fns, hosts,
-                        input_licences, born_seq, born_recorded, checked_seq, checked_recorded)
+                        input_licences, born_seq, born_recorded, checked_seq, checked_recorded, mark)
                      SELECT cv.cell_id, cv.tx, cv.asof, cv.receipt_hash, $5::text[], $6::text[], $7::text[],
-                        $8::text[], $9::text[], $10::bigint, $11::text, $10::bigint, $11::text
+                        $8::text[], $9::text[], $10::bigint, $11::text, $10::bigint, $11::text,
+                        '1 ' || $10::bigint || ' ' || $11::text
                        FROM computed_versions cv
                       WHERE cv.cell_id = $1 AND cv.tx = $2 AND cv.asof = $3 AND cv.receipt_hash = $4
-                     ON CONFLICT DO NOTHING"
+                     ON CONFLICT (cell_id, tx, asof) DO UPDATE SET receipt_hash = excluded.receipt_hash, fns = excluded.fns,
+                        names = excluded.names, name_fns = excluded.name_fns, hosts = excluded.hosts,
+                        input_licences = excluded.input_licences, born_seq = excluded.born_seq,
+                        born_recorded = excluded.born_recorded, checked_seq = excluded.checked_seq,
+                        checked_recorded = excluded.checked_recorded, mark = excluded.mark
+                     WHERE computed_checks.mark <> '1 ' || computed_checks.checked_seq || ' ' || computed_checks.checked_recorded"
         => [TEXT, TEXT, TEXT, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, INT8, TEXT];
     // The greatest asof <= A, ties the greatest tx.
     ComputedAsof = "SELECT tx, receipt_hash, asof, false, tx, 0::bigint AS seq FROM computed_versions
