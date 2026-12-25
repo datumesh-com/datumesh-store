@@ -1722,7 +1722,7 @@ impl Store for PgStore {
             let name_bound = c.stmt(Q::NameBound)?;
             let class_bound = c.stmt(Q::ClassNameBound)?;
             let class_latest = c.stmt(Q::ClassBindingLatest)?;
-            let latest = c.stmt(Q::NameLatest)?;
+            let latest = c.stmt(Q::NameLatestRow)?;
             let class_put = c.stmt(Q::ClassBindingPut)?;
             let name_put = c.stmt(Q::NamePut)?;
             let mut t = c.client.transaction().db()?;
@@ -1787,10 +1787,15 @@ impl Store for PgStore {
                     });
                 }
             }
-            for name in &own_names {
+            // A method already bound to its function from this very `tx` stays as it is.
+            let mut there = vec![false; own.len()];
+            for (i, name) in own_names.iter().enumerate() {
                 if let Some(row) = t.query_opt(&latest, &[&name.as_str()]).db()? {
                     let l: String = row.try_get(0).db()?;
-                    if tx <= l.as_str() {
+                    let held: Option<String> = row.try_get(1).db()?;
+                    if l == tx && held.as_ref() == Some(&own[i].1) {
+                        there[i] = true;
+                    } else if tx <= l.as_str() {
                         return Err(Error::NotLater {
                             what: "name",
                             key: name.clone(),
@@ -1801,7 +1806,7 @@ impl Store for PgStore {
                 }
             }
             t.execute(&class_put, &[&class_name, &tx, &class_hash]).db()?;
-            for ((_, h), name) in own.iter().zip(&own_names) {
+            for (((_, h), name), _) in own.iter().zip(&own_names).zip(&there).filter(|(_, there)| !**there) {
                 t.execute(&name_put, &[&name.as_str(), &tx, &h.as_str()]).db()?;
                 record_binding(&mut t, name.as_str(), tx, self.clock.as_ref())?;
             }
