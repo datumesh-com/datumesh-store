@@ -2,9 +2,12 @@
 
 All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
-## Unreleased
+## 0.8.3 (2026-12-25)
 
-- **Lineage checks of earlier releases are no longer trusted** (migration 23; SQLite 19). A check written by 0.7.4 to 0.8.2 could keep a stale computed value: one born after a version its computation had not read, or over a version signed ahead whose time had come since. `computed_checks` gains the column `mark`; `held_check` hands out only a check this release made and last moved, so an earlier release that still writes to the store is covered too. Such a version is walked once at its next read, and its new check takes the old row. Receipts, versions and the old rows are unchanged. The migration adds one column with a default: no table is rewritten.
+**Back up the database before migrating:** `migrate` of 0.8.2 and earlier refuses it afterwards (`the database has migration 23, which this
+version does not know`; 19 on SQLite).
+
+- **Lineage checks of earlier releases are no longer trusted** (migration 23; SQLite 19). A check written by 0.7.4 to 0.8.2 could keep a stale computed value: one born after a version its computation had not read, over a version signed ahead whose time had come since, or moved on although the value had come to rest on other inputs than the check names (repaired in datumesh-engine 0.8.2, which requires this version). `computed_checks` gains the column `mark`; `held_check` hands out only a check this release made and last moved, so an earlier release that still writes to the store is covered too. Such a version is walked once at its next read, and its new check takes the old row. Receipts, versions and the old rows are unchanged. The migration adds one column with a default: no table is rewritten.
 
 ## 0.8.2 (2026-12-22)
 
