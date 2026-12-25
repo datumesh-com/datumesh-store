@@ -400,7 +400,7 @@ statements! {
     CheckIfAbsent = "INSERT INTO computed_checks (cell_id, tx, asof, receipt_hash, fns, names, name_fns, hosts,
                         input_licences, born_seq, born_recorded, checked_seq, checked_recorded, mark)
                      SELECT cell_id, tx, asof, receipt_hash, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?10, ?11,
-                        '1 ' || ?10 || ' ' || ?11
+                        '2 ' || ?10 || ' ' || ?11
                        FROM computed_versions
                       WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3 AND receipt_hash = ?4
                      ON CONFLICT (cell_id, tx, asof) DO UPDATE SET receipt_hash = excluded.receipt_hash, fns = excluded.fns,
@@ -408,7 +408,7 @@ statements! {
                         input_licences = excluded.input_licences, born_seq = excluded.born_seq,
                         born_recorded = excluded.born_recorded, checked_seq = excluded.checked_seq,
                         checked_recorded = excluded.checked_recorded, mark = excluded.mark
-                     WHERE computed_checks.mark <> '1 ' || computed_checks.checked_seq || ' ' || computed_checks.checked_recorded";
+                     WHERE computed_checks.mark <> '2 ' || computed_checks.checked_seq || ' ' || computed_checks.checked_recorded";
     // The greatest asof <= A, ties the greatest tx.
     ComputedAsof = "SELECT tx, receipt_hash, asof, 0, tx, 0 AS seq FROM computed_versions
                     WHERE cell_id = ?1 AND asof <= ?2 ORDER BY asof DESC, tx DESC LIMIT 1";

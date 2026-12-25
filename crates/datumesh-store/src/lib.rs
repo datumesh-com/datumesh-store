@@ -1880,7 +1880,8 @@ pub struct Lineage {
     pub names: Vec<String>,
     /// The function hash each of `names` resolved to.
     pub name_fns: Vec<String>,
-    /// The publishing hosts of the stored cells read, sorted.
+    /// The hosts whose key documents the answer rests on, sorted: the publishers of the stored cells read, and of the
+    /// computed cells whose licence is not open (their declarations, SPEC 8.5; since engine 0.8.2).
     pub hosts: Vec<String>,
     /// The licences of the answer's direct inputs, in the order the licence rule reads them.
     pub input_licences: Vec<String>,

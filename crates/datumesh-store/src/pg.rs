@@ -704,13 +704,13 @@ fn put_computed_in(
             "INSERT INTO computed_checks (cell_id, tx, asof, receipt_hash, fns, names, name_fns, hosts,
                 input_licences, born_seq, born_recorded, checked_seq, checked_recorded, mark)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $10, $11,
-                '1 ' || $10::bigint || ' ' || $11::text)
+                '2 ' || $10::bigint || ' ' || $11::text)
              ON CONFLICT (cell_id, tx, asof) DO UPDATE SET receipt_hash = excluded.receipt_hash, fns = excluded.fns,
                 names = excluded.names, name_fns = excluded.name_fns, hosts = excluded.hosts,
                 input_licences = excluded.input_licences, born_seq = excluded.born_seq,
                 born_recorded = excluded.born_recorded, checked_seq = excluded.checked_seq,
                 checked_recorded = excluded.checked_recorded, mark = excluded.mark
-             WHERE computed_checks.mark <> '1 ' || computed_checks.checked_seq || ' ' || computed_checks.checked_recorded",
+             WHERE computed_checks.mark <> '2 ' || computed_checks.checked_seq || ' ' || computed_checks.checked_recorded",
             &[
                 &cell_id,
                 &tx,
@@ -3120,7 +3120,7 @@ impl Store for PgStore {
                      FROM (SELECT tx, receipt_hash, asof FROM computed_versions
                             WHERE cell_id = $1 AND asof <= $2 ORDER BY asof DESC, tx DESC LIMIT 1) cv
                      LEFT JOIN computed_checks k ON k.cell_id = $1 AND k.tx = cv.tx AND k.asof = cv.asof
-                         AND k.mark = '1 ' || k.checked_seq || ' ' || k.checked_recorded",
+                         AND k.mark = '2 ' || k.checked_seq || ' ' || k.checked_recorded",
                     &[&cell_id, &asof],
                 )
                 .db()?;
@@ -3179,8 +3179,8 @@ impl Store for PgStore {
                     "UPDATE computed_checks
                         SET checked_seq = greatest(checked_seq, $4),
                             checked_recorded = greatest(checked_recorded, $5::text COLLATE \"C\"),
-                            mark = CASE WHEN mark = '1 ' || checked_seq || ' ' || checked_recorded
-                                THEN '1 ' || greatest(checked_seq, $4) || ' '
+                            mark = CASE WHEN mark = '2 ' || checked_seq || ' ' || checked_recorded
+                                THEN '2 ' || greatest(checked_seq, $4) || ' '
                                     || greatest(checked_recorded, $5::text COLLATE \"C\")
                                 ELSE '' END
                       WHERE cell_id = $1 AND tx = $2 AND asof = $3",
