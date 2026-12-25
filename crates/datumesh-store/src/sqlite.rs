@@ -881,13 +881,13 @@ fn insert_check(
     c.prepare_cached(
         "INSERT INTO computed_checks (cell_id, tx, asof, receipt_hash, fns, names, name_fns, hosts, input_licences,
             born_seq, born_recorded, checked_seq, checked_recorded, mark)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?10, ?11, '2 ' || ?10 || ' ' || ?11)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?10, ?11, '3 ' || ?10 || ' ' || ?11)
          ON CONFLICT (cell_id, tx, asof) DO UPDATE SET receipt_hash = excluded.receipt_hash, fns = excluded.fns,
             names = excluded.names, name_fns = excluded.name_fns, hosts = excluded.hosts,
             input_licences = excluded.input_licences, born_seq = excluded.born_seq,
             born_recorded = excluded.born_recorded, checked_seq = excluded.checked_seq,
             checked_recorded = excluded.checked_recorded, mark = excluded.mark
-         WHERE computed_checks.mark <> '2 ' || computed_checks.checked_seq || ' ' || computed_checks.checked_recorded",
+         WHERE computed_checks.mark <> '3 ' || computed_checks.checked_seq || ' ' || computed_checks.checked_recorded",
     )
     .db()?
     .execute(rusqlite::params![
@@ -2282,7 +2282,7 @@ impl Store for SqliteStore {
                      FROM (SELECT tx, receipt_hash, asof FROM computed_versions
                             WHERE cell_id = ?1 AND asof <= ?2 ORDER BY asof DESC, tx DESC LIMIT 1) cv
                      LEFT JOIN computed_checks k ON k.cell_id = ?1 AND k.tx = cv.tx AND k.asof = cv.asof
-                         AND k.mark = '2 ' || k.checked_seq || ' ' || k.checked_recorded",
+                         AND k.mark = '3 ' || k.checked_seq || ' ' || k.checked_recorded",
                 )
                 .db()?
                 .query_row(rusqlite::params![cell_id, asof], |r| {
@@ -2360,12 +2360,70 @@ impl Store for SqliteStore {
         self.write("record_checked", |c| {
             c.prepare_cached(
                 "UPDATE computed_checks SET checked_seq = max(checked_seq, ?4), checked_recorded = max(checked_recorded, ?5),
-                        mark = CASE WHEN mark = '2 ' || checked_seq || ' ' || checked_recorded
-                            THEN '2 ' || max(checked_seq, ?4) || ' ' || max(checked_recorded, ?5) ELSE '' END
+                        mark = CASE WHEN mark = '3 ' || checked_seq || ' ' || checked_recorded
+                            THEN '3 ' || max(checked_seq, ?4) || ' ' || max(checked_recorded, ?5) ELSE '' END
                   WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3",
             )
             .db()?
             .execute(rusqlite::params![cell_id, tx, asof, checked_seq, checked_recorded])
+            .db()?;
+            Ok(())
+        })
+    }
+
+    fn widen_check(
+        &self,
+        cell_id: &str,
+        tx: &str,
+        asof: &str,
+        lineage: &crate::Lineage,
+        checked: (i64, &str),
+    ) -> Result<()> {
+        check_hex(cell_id, 64, "cell_id")?;
+        check_instant(checked.1, "checked_recorded")?;
+        self.write("widen_check", |c| {
+            let row = c
+                .prepare_cached(
+                    "SELECT fns, names, name_fns, hosts, input_licences, checked_seq, checked_recorded
+                       FROM computed_checks
+                      WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3
+                        AND mark = '3 ' || checked_seq || ' ' || checked_recorded",
+                )
+                .db()?
+                .query_row([cell_id, tx, asof], |r| {
+                    let list = |i: usize| r.get::<_, String>(i).map(|s| split_list(&s));
+                    let held = crate::Lineage {
+                        fns: list(0)?,
+                        names: list(1)?,
+                        name_fns: list(2)?,
+                        hosts: list(3)?,
+                        input_licences: list(4)?,
+                    };
+                    Ok((held, r.get::<_, i64>(5)?, r.get::<_, String>(6)?))
+                })
+                .optional()
+                .db()?;
+            let Some((held, seq, recorded)) = row else { return Ok(()) };
+            let all = held.with(lineage, checked.0 >= seq);
+            let (seq, recorded) = (seq.max(checked.0), recorded.as_str().max(checked.1));
+            c.prepare_cached(
+                "UPDATE computed_checks SET fns = ?4, names = ?5, name_fns = ?6, hosts = ?7, input_licences = ?8,
+                        checked_seq = ?9, checked_recorded = ?10, mark = '3 ' || ?9 || ' ' || ?10
+                  WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3",
+            )
+            .db()?
+            .execute(rusqlite::params![
+                cell_id,
+                tx,
+                asof,
+                join_list(&all.fns),
+                join_list(&all.names),
+                join_list(&all.name_fns),
+                join_list(&all.hosts),
+                join_list(&all.input_licences),
+                seq,
+                recorded
+            ])
             .db()?;
             Ok(())
         })

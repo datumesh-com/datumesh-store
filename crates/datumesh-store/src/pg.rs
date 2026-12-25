@@ -704,13 +704,13 @@ fn put_computed_in(
             "INSERT INTO computed_checks (cell_id, tx, asof, receipt_hash, fns, names, name_fns, hosts,
                 input_licences, born_seq, born_recorded, checked_seq, checked_recorded, mark)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $10, $11,
-                '2 ' || $10::bigint || ' ' || $11::text)
+                '3 ' || $10::bigint || ' ' || $11::text)
              ON CONFLICT (cell_id, tx, asof) DO UPDATE SET receipt_hash = excluded.receipt_hash, fns = excluded.fns,
                 names = excluded.names, name_fns = excluded.name_fns, hosts = excluded.hosts,
                 input_licences = excluded.input_licences, born_seq = excluded.born_seq,
                 born_recorded = excluded.born_recorded, checked_seq = excluded.checked_seq,
                 checked_recorded = excluded.checked_recorded, mark = excluded.mark
-             WHERE computed_checks.mark <> '2 ' || computed_checks.checked_seq || ' ' || computed_checks.checked_recorded",
+             WHERE computed_checks.mark <> '3 ' || computed_checks.checked_seq || ' ' || computed_checks.checked_recorded",
             &[
                 &cell_id,
                 &tx,
@@ -3120,7 +3120,7 @@ impl Store for PgStore {
                      FROM (SELECT tx, receipt_hash, asof FROM computed_versions
                             WHERE cell_id = $1 AND asof <= $2 ORDER BY asof DESC, tx DESC LIMIT 1) cv
                      LEFT JOIN computed_checks k ON k.cell_id = $1 AND k.tx = cv.tx AND k.asof = cv.asof
-                         AND k.mark = '2 ' || k.checked_seq || ' ' || k.checked_recorded",
+                         AND k.mark = '3 ' || k.checked_seq || ' ' || k.checked_recorded",
                     &[&cell_id, &asof],
                 )
                 .db()?;
@@ -3179,14 +3179,73 @@ impl Store for PgStore {
                     "UPDATE computed_checks
                         SET checked_seq = greatest(checked_seq, $4),
                             checked_recorded = greatest(checked_recorded, $5::text COLLATE \"C\"),
-                            mark = CASE WHEN mark = '2 ' || checked_seq || ' ' || checked_recorded
-                                THEN '2 ' || greatest(checked_seq, $4) || ' '
+                            mark = CASE WHEN mark = '3 ' || checked_seq || ' ' || checked_recorded
+                                THEN '3 ' || greatest(checked_seq, $4) || ' '
                                     || greatest(checked_recorded, $5::text COLLATE \"C\")
                                 ELSE '' END
                       WHERE cell_id = $1 AND tx = $2 AND asof = $3",
                     &[&cell_id, &tx, &asof, &checked_seq, &checked_recorded],
                 )
                 .db()?;
+            Ok(())
+        })
+    }
+
+    fn widen_check(
+        &self,
+        cell_id: &str,
+        tx: &str,
+        asof: &str,
+        lineage: &crate::Lineage,
+        checked: (i64, &str),
+    ) -> Result<()> {
+        check_hex(cell_id, 64, "cell_id")?;
+        check_instant(checked.1, "checked_recorded")?;
+        self.run("widen_check", |c| {
+            let mut t = c.client.transaction().db()?;
+            // The row is held from the read to the write: two that widen it at once add one after the other.
+            let row = t
+                .query_opt(
+                    "SELECT fns, names, name_fns, hosts, input_licences, checked_seq, checked_recorded
+                       FROM computed_checks
+                      WHERE cell_id = $1 AND tx = $2 AND asof = $3
+                        AND mark = '3 ' || checked_seq || ' ' || checked_recorded
+                        FOR UPDATE",
+                    &[&cell_id, &tx, &asof],
+                )
+                .db()?;
+            let Some(row) = row else { return Ok(()) };
+            let held = crate::Lineage {
+                fns: row.try_get(0).db()?,
+                names: row.try_get(1).db()?,
+                name_fns: row.try_get(2).db()?,
+                hosts: row.try_get(3).db()?,
+                input_licences: row.try_get(4).db()?,
+            };
+            let (seq, recorded): (i64, String) = (row.try_get(5).db()?, row.try_get(6).db()?);
+            let all = held.with(lineage, checked.0 >= seq);
+            let (seq, recorded) = (seq.max(checked.0), recorded.as_str().max(checked.1));
+            t.execute(
+                "UPDATE computed_checks
+                    SET fns = $4, names = $5, name_fns = $6, hosts = $7, input_licences = $8,
+                        checked_seq = $9, checked_recorded = $10,
+                        mark = '3 ' || $9::bigint || ' ' || $10::text
+                  WHERE cell_id = $1 AND tx = $2 AND asof = $3",
+                &[
+                    &cell_id,
+                    &tx,
+                    &asof,
+                    &all.fns,
+                    &all.names,
+                    &all.name_fns,
+                    &all.hosts,
+                    &all.input_licences,
+                    &seq,
+                    &recorded,
+                ],
+            )
+            .db()?;
+            t.commit().db()?;
             Ok(())
         })
     }

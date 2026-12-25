@@ -102,6 +102,7 @@
 #![deny(missing_docs)]
 
 use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 
 use datumesh_core::lexical::{check_hex, check_instant};
 pub use datumesh_core::Resolver;
@@ -1856,6 +1857,17 @@ pub trait Store: Resolver + sealed::Sealed {
         Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
     }
 
+    /// Records, as [`Store::record_checked`] does, that the computed version (`cell_id`, `tx`, `asof`) was found fresh at
+    /// `checked` (order number, as-of instant), by a proof that rested on `lineage`: what the check does not name yet is
+    /// added to it. A version kept because its value came out equal may rest on other functions than those it was first
+    /// computed from; the ones it was born with stay named, for reads as of a time before. A name bound to another
+    /// function takes that of the later proof. One transaction; nothing when there is no check, or one not trusted.
+    /// Since 0.8.3. The default is [`Error::Unsupported`]: the check then stays as it is.
+    fn widen_check(&self, cell_id: &str, tx: &str, asof: &str, lineage: &Lineage, checked: (i64, &str)) -> Result<()> {
+        let _ = (cell_id, tx, asof, lineage, checked);
+        Err(Error::Unsupported("widening a lineage check needs a store of 0.8.3".into()))
+    }
+
     /// An order number such that every version with a smaller one is committed: the highest version order number
     /// assigned, when no writer is in flight (else 0, which a check never passes). One statement or two. Since 0.7.4.
     fn seq_horizon(&self) -> Result<i64> {
@@ -1885,6 +1897,27 @@ pub struct Lineage {
     pub hosts: Vec<String>,
     /// The licences of the answer's direct inputs, in the order the licence rule reads them.
     pub input_licences: Vec<String>,
+}
+
+impl Lineage {
+    /// This lineage and `now`, together (see [`Store::widen_check`]): a name in both keeps the function of `now` when
+    /// `later`, else its own.
+    pub(crate) fn with(self, now: &Lineage, later: bool) -> Lineage {
+        fn both(a: Vec<String>, b: &[String]) -> Vec<String> {
+            a.into_iter().chain(b.iter().cloned()).collect::<BTreeSet<String>>().into_iter().collect()
+        }
+        let own = self.names.into_iter().zip(self.name_fns);
+        let new = now.names.iter().cloned().zip(now.name_fns.iter().cloned());
+        let names: BTreeMap<String, String> = if later { own.chain(new).collect() } else { new.chain(own).collect() };
+        let (names, name_fns) = names.into_iter().unzip();
+        Lineage {
+            fns: both(self.fns, &now.fns),
+            names,
+            name_fns,
+            hosts: both(self.hosts, &now.hosts),
+            input_licences: both(self.input_licences, &now.input_licences),
+        }
+    }
 }
 
 /// A computed version's lineage check, as stored ([`Store::held_check`]). Since 0.7.4.
