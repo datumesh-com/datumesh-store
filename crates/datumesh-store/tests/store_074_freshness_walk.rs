@@ -339,6 +339,13 @@ fn the_migration_applies_on_a_store_with_rows_and_old_versions_have_no_check(b: 
     drop(s);
     db.exec(m.sql).unwrap_or_else(|e| panic!("{}: {e}", m.name));
     assert_eq!(rows(&db), before, "{}: no stored row changes", m.name);
+    // The checks on this migration alone stay, before the later ones are applied: it adds no check row for the old version.
+    assert_eq!(db.count("computed_checks"), 0, "{}: no check row exists for the old version", m.name);
+    // Changed on 25 Dec 2026 (planner's note 25-18): the current program needs the newest migration before it reads (later
+    // migrations add columns the store reads), so the later migrations are applied by hand here, and then the read below is
+    // made as before.
+    apply_by_hand(&db, &migrations_of(b)[i + 1..]);
+    assert_eq!(rows(&db), before, "the later migrations change no stored row either");
     let s = db.store();
     let (v, c) = held(&s, &cell, &day(2)).expect("the old version answers as of day 2");
     assert_eq!((v.tx.as_str(), v.receipt_hash.as_str()), (day(2).as_str(), rh.as_str()));
