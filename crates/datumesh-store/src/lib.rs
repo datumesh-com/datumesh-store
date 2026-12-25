@@ -1089,7 +1089,9 @@ pub trait Store: Resolver + sealed::Sealed {
     ///   a class for a method name) is refused with [`Error::NameTaken`]. A method name bound
     ///   as a function, to whatever hash, is simply bound again;
     /// - `tx` must be later than the latest binding of `class_name` and of each method name
-    ///   ([`Error::NotLater`], `what` `"name"`, the name that is not);
+    ///   ([`Error::NotLater`], `what` `"name"`, the name that is not). A method name whose latest binding is already
+    ///   the one to be made, the same function from the same `tx`, is left as it is (unreleased): a reader of another
+    ///   mesh's names may hold a method by itself before it holds its class;
     /// - while the namespace of `class_name`'s host is suspended: [`Error::NamespaceSuspended`].
     ///
     /// The store does not check that the class name is under the steward's namespace, nor

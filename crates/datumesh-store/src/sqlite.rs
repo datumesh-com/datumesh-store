@@ -2067,9 +2067,13 @@ impl Store for SqliteStore {
                     });
                 }
             }
-            for name in &own_names {
-                if let Some(l) = get_strings(c, L::NameLatest, name)?.pop() {
-                    if tx <= l.as_str() {
+            // A method already bound to its function from this very `tx` stays as it is.
+            let mut there = vec![false; own.len()];
+            for (i, name) in own_names.iter().enumerate() {
+                if let Some((l, held)) = latest_binding_row(c, L::NameLatestRow, name)? {
+                    if l == tx && held.as_ref() == Some(&own[i].1) {
+                        there[i] = true;
+                    } else if tx <= l.as_str() {
                         return Err(Error::NotLater {
                             what: "name",
                             key: name.clone(),
@@ -2080,7 +2084,7 @@ impl Store for SqliteStore {
                 }
             }
             exec(c, L::ClassBindingPut, rusqlite::params![class_name, tx, class_hash])?;
-            for ((_, h), name) in own.iter().zip(&own_names) {
+            for (((_, h), name), _) in own.iter().zip(&own_names).zip(&there).filter(|(_, there)| !**there) {
                 exec(c, L::NamePut, rusqlite::params![name.as_str(), tx, h.as_str()])?;
                 record_binding(c, name.as_str(), tx, self.options.recording_clock.as_ref())?;
             }
