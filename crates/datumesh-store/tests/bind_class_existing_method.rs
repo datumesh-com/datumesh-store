@@ -24,7 +24,7 @@ const BEFORE: &str = "2024-03-15T15:59:59.999999Z";
 const END: &str = "9999-12-31T23:59:59.999999Z";
 
 fn rows_of(db: &TestDb, name: &str) -> i64 {
-    db.int(&format!("SELECT count(*) FROM name_bindings WHERE name = '{name}'"))
+    db.int(&format!("SELECT count(*) FROM name_bindings WHERE fn_name = '{name}'"))
 }
 
 fn is_not_later(e: Error) -> bool {

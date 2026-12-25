@@ -41,7 +41,7 @@ jobs:
           echo "DATABASE_TLS_URL=postgres://postgres:postgres@localhost:5433/postgres" >> "$GITHUB_ENV"
           echo "DATABASE_TLS_CA_FILE=$RUNNER_TEMP/tls/ca.crt" >> "$GITHUB_ENV"
           echo "DATUMESH_REQUIRE_TLS_TESTS=1" >> "$GITHUB_ENV"
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
       - name: migrate from empty, re-run, check
         run: |
           cargo run -q -p datumesh-store-cli --locked -- migrate
