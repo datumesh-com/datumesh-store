@@ -664,6 +664,49 @@ impl ComputedStmts {
     }
 }
 
+/// The work of [`crate::Store::widen_check`], in the caller's transaction.
+fn widen_check_in(
+    t: &mut postgres::Transaction<'_>,
+    cell_id: &str,
+    tx: &str,
+    asof: &str,
+    lineage: &crate::Lineage,
+    checked: (i64, &str),
+) -> Result<()> {
+    // The row is held from the read to the write: two that widen it at once add one after the other.
+    let row = t
+        .query_opt(
+            "SELECT fns, names, name_fns, hosts, input_licences, checked_seq, checked_recorded
+               FROM computed_checks
+              WHERE cell_id = $1 AND tx = $2 AND asof = $3
+                AND mark = '3 ' || checked_seq || ' ' || checked_recorded
+                FOR UPDATE",
+            &[&cell_id, &tx, &asof],
+        )
+        .db()?;
+    let Some(row) = row else { return Ok(()) };
+    let held = crate::Lineage {
+        fns: row.try_get(0).db()?,
+        names: row.try_get(1).db()?,
+        name_fns: row.try_get(2).db()?,
+        hosts: row.try_get(3).db()?,
+        input_licences: row.try_get(4).db()?,
+    };
+    let (seq, recorded): (i64, String) = (row.try_get(5).db()?, row.try_get(6).db()?);
+    let all = held.with(lineage, checked.0 >= seq);
+    let (seq, recorded) = (seq.max(checked.0), recorded.as_str().max(checked.1));
+    t.execute(
+        "UPDATE computed_checks
+            SET fns = $4, names = $5, name_fns = $6, hosts = $7, input_licences = $8,
+                checked_seq = $9, checked_recorded = $10,
+                mark = '3 ' || $9::bigint || ' ' || $10::text
+          WHERE cell_id = $1 AND tx = $2 AND asof = $3",
+        &[&cell_id, &tx, &asof, &all.fns, &all.names, &all.name_fns, &all.hosts, &all.input_licences, &seq, &recorded],
+    )
+    .db()?;
+    Ok(())
+}
+
 /// [`put_computed_on`] in the caller's transaction. A [`Error::Conflict`] has written nothing and leaves the transaction
 /// usable.
 fn put_computed_in(
@@ -3203,50 +3246,52 @@ impl Store for PgStore {
         check_instant(checked.1, "checked_recorded")?;
         self.run("widen_check", |c| {
             let mut t = c.client.transaction().db()?;
-            // The row is held from the read to the write: two that widen it at once add one after the other.
-            let row = t
-                .query_opt(
-                    "SELECT fns, names, name_fns, hosts, input_licences, checked_seq, checked_recorded
-                       FROM computed_checks
-                      WHERE cell_id = $1 AND tx = $2 AND asof = $3
-                        AND mark = '3 ' || checked_seq || ' ' || checked_recorded
-                        FOR UPDATE",
-                    &[&cell_id, &tx, &asof],
+            widen_check_in(&mut t, cell_id, tx, asof, lineage, checked)?;
+            t.commit().db()
+        })
+    }
+
+    fn record_checked_many(&self, items: &[crate::CheckMove<'_>]) -> Result<()> {
+        items.iter().try_for_each(crate::CheckMove::check)?;
+        if items.is_empty() {
+            return Ok(());
+        }
+        // In one order whoever calls, as `put_computed_many`.
+        let mut items: Vec<&crate::CheckMove<'_>> = items.iter().collect();
+        items.sort_by_key(|m| (m.cell_id, m.tx, m.asof));
+        let plain: Vec<_> = items.iter().filter(|m| m.lineage.is_none()).collect();
+        let cells: Vec<&str> = plain.iter().map(|m| m.cell_id).collect();
+        let txs: Vec<&str> = plain.iter().map(|m| m.tx).collect();
+        let asofs: Vec<&str> = plain.iter().map(|m| m.asof).collect();
+        let seqs: Vec<i64> = plain.iter().map(|m| m.checked.0).collect();
+        let times: Vec<&str> = plain.iter().map(|m| m.checked.1).collect();
+        let read_seqs: Vec<i64> = plain.iter().map(|m| m.read.0).collect();
+        let read_times: Vec<&str> = plain.iter().map(|m| m.read.1).collect();
+        self.run_again("record_checked_many", |c| {
+            let mut t = c.client.transaction().db()?;
+            if !plain.is_empty() {
+                t.execute(
+                    "UPDATE computed_checks k
+                        SET checked_seq = greatest(k.checked_seq, m.seq),
+                            checked_recorded = greatest(k.checked_recorded, m.at),
+                            mark = '3 ' || greatest(k.checked_seq, m.seq) || ' ' || greatest(k.checked_recorded, m.at)
+                       FROM (SELECT u.a COLLATE \"C\" AS cell_id, u.b COLLATE \"C\" AS tx, u.c COLLATE \"C\" AS asof,
+                                    u.d AS seq, u.e COLLATE \"C\" AS at, u.f AS read_seq, u.g COLLATE \"C\" AS read_at
+                               FROM unnest($1::text[], $2::text[], $3::text[], $4::bigint[], $5::text[], $6::bigint[],
+                                           $7::text[]) AS u(a, b, c, d, e, f, g)) m
+                      WHERE k.cell_id = m.cell_id AND k.tx = m.tx AND k.asof = m.asof
+                        AND k.checked_seq = m.read_seq AND k.checked_recorded = m.read_at
+                        AND k.mark = '3 ' || k.checked_seq || ' ' || k.checked_recorded",
+                    &[&cells, &txs, &asofs, &seqs, &times, &read_seqs, &read_times],
                 )
                 .db()?;
-            let Some(row) = row else { return Ok(()) };
-            let held = crate::Lineage {
-                fns: row.try_get(0).db()?,
-                names: row.try_get(1).db()?,
-                name_fns: row.try_get(2).db()?,
-                hosts: row.try_get(3).db()?,
-                input_licences: row.try_get(4).db()?,
-            };
-            let (seq, recorded): (i64, String) = (row.try_get(5).db()?, row.try_get(6).db()?);
-            let all = held.with(lineage, checked.0 >= seq);
-            let (seq, recorded) = (seq.max(checked.0), recorded.as_str().max(checked.1));
-            t.execute(
-                "UPDATE computed_checks
-                    SET fns = $4, names = $5, name_fns = $6, hosts = $7, input_licences = $8,
-                        checked_seq = $9, checked_recorded = $10,
-                        mark = '3 ' || $9::bigint || ' ' || $10::text
-                  WHERE cell_id = $1 AND tx = $2 AND asof = $3",
-                &[
-                    &cell_id,
-                    &tx,
-                    &asof,
-                    &all.fns,
-                    &all.names,
-                    &all.name_fns,
-                    &all.hosts,
-                    &all.input_licences,
-                    &seq,
-                    &recorded,
-                ],
-            )
-            .db()?;
-            t.commit().db()?;
-            Ok(())
+            }
+            for m in &items {
+                if let Some(lineage) = m.lineage {
+                    widen_check_in(&mut t, m.cell_id, m.tx, m.asof, lineage, m.checked)?;
+                }
+            }
+            t.commit().db()
         })
     }
 

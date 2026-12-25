@@ -1873,6 +1873,16 @@ pub trait Store: Resolver + sealed::Sealed {
         Err(Error::Unsupported("widening a lineage check needs a store of 0.8.3".into()))
     }
 
+    /// Moves the checks of many computed versions, each found fresh by a proof (see [`CheckMove`]), in one transaction: an
+    /// error leaves all as they were. A check is moved only while it stands where the caller read it (`read`) and is
+    /// trusted: one that another process moved or wrote meanwhile is left as that process has it. An item with a
+    /// `lineage` is widened as [`Store::widen_check`] does, wherever the check stands now. Since 0.8.3. The default is
+    /// [`Error::Unsupported`]: the caller then moves them one by one.
+    fn record_checked_many(&self, items: &[CheckMove<'_>]) -> Result<()> {
+        let _ = items;
+        Err(Error::Unsupported("moving many lineage checks needs a store of 0.8.3".into()))
+    }
+
     /// An order number such that every version with a smaller one is committed: the highest version order number
     /// assigned, when no writer is in flight (else 0, which a check never passes). One statement or two. Since 0.7.4.
     fn seq_horizon(&self) -> Result<i64> {
@@ -1902,6 +1912,43 @@ pub struct Lineage {
     pub hosts: Vec<String>,
     /// The licences of the answer's direct inputs, in the order the licence rule reads them.
     pub input_licences: Vec<String>,
+}
+
+/// One check for [`Store::record_checked_many`] to move. Since 0.8.3.
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub struct CheckMove<'a> {
+    /// The version's cell.
+    pub cell_id: &'a str,
+    /// The version's transaction time.
+    pub tx: &'a str,
+    /// The version's asof.
+    pub asof: &'a str,
+    /// Where the check stood when it was read: its order number and as-of instant.
+    pub read: (i64, &'a str),
+    /// The order number and as-of instant the version was found fresh at: those taken before the proof read anything.
+    pub checked: (i64, &'a str),
+    /// What the proof rested on, when the check that was read does not name all of it.
+    pub lineage: Option<&'a Lineage>,
+}
+
+impl<'a> CheckMove<'a> {
+    /// The move of the check of the version (`cell_id`, `tx`, `asof`), read at `read`, to `checked`.
+    pub fn new(cell_id: &'a str, tx: &'a str, asof: &'a str, read: (i64, &'a str), checked: (i64, &'a str)) -> Self {
+        CheckMove { cell_id, tx, asof, read, checked, lineage: None }
+    }
+
+    /// With what the proof rested on, added to the check.
+    pub fn widen(mut self, lineage: &'a Lineage) -> Self {
+        self.lineage = Some(lineage);
+        self
+    }
+
+    /// The instants and the cell id are in their forms, before anything is written.
+    pub(crate) fn check(&self) -> Result<()> {
+        check_hex(self.cell_id, 64, "cell_id")?;
+        check_instant(self.checked.1, "checked_recorded")
+    }
 }
 
 impl Lineage {

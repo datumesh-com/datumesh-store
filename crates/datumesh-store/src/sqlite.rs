@@ -865,6 +865,61 @@ fn split_list(s: &str) -> Vec<String> {
     }
 }
 
+/// The work of [`crate::Store::widen_check`], in the caller's transaction.
+fn widen_check_on(
+    c: &Connection,
+    cell_id: &str,
+    tx: &str,
+    asof: &str,
+    lineage: &crate::Lineage,
+    checked: (i64, &str),
+) -> Result<()> {
+    let row = c
+        .prepare_cached(
+            "SELECT fns, names, name_fns, hosts, input_licences, checked_seq, checked_recorded
+               FROM computed_checks
+              WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3
+                AND mark = '3 ' || checked_seq || ' ' || checked_recorded",
+        )
+        .db()?
+        .query_row([cell_id, tx, asof], |r| {
+            let list = |i: usize| r.get::<_, String>(i).map(|s| split_list(&s));
+            let held = crate::Lineage {
+                fns: list(0)?,
+                names: list(1)?,
+                name_fns: list(2)?,
+                hosts: list(3)?,
+                input_licences: list(4)?,
+            };
+            Ok((held, r.get::<_, i64>(5)?, r.get::<_, String>(6)?))
+        })
+        .optional()
+        .db()?;
+    let Some((held, seq, recorded)) = row else { return Ok(()) };
+    let all = held.with(lineage, checked.0 >= seq);
+    let (seq, recorded) = (seq.max(checked.0), recorded.as_str().max(checked.1));
+    c.prepare_cached(
+        "UPDATE computed_checks SET fns = ?4, names = ?5, name_fns = ?6, hosts = ?7, input_licences = ?8,
+                checked_seq = ?9, checked_recorded = ?10, mark = '3 ' || ?9 || ' ' || ?10
+          WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3",
+    )
+    .db()?
+    .execute(rusqlite::params![
+        cell_id,
+        tx,
+        asof,
+        join_list(&all.fns),
+        join_list(&all.names),
+        join_list(&all.name_fns),
+        join_list(&all.hosts),
+        join_list(&all.input_licences),
+        seq,
+        recorded
+    ])
+    .db()?;
+    Ok(())
+}
+
 /// The lineage check of a computed version (migration 17 of the SQLite backend), written if absent or not trusted (its
 /// mark, migration 19).
 #[allow(clippy::too_many_arguments)]
@@ -2381,50 +2436,41 @@ impl Store for SqliteStore {
     ) -> Result<()> {
         check_hex(cell_id, 64, "cell_id")?;
         check_instant(checked.1, "checked_recorded")?;
-        self.write("widen_check", |c| {
-            let row = c
+        self.write("widen_check", |c| widen_check_on(c, cell_id, tx, asof, lineage, checked))
+    }
+
+    fn record_checked_many(&self, items: &[crate::CheckMove<'_>]) -> Result<()> {
+        items.iter().try_for_each(crate::CheckMove::check)?;
+        if items.is_empty() {
+            return Ok(());
+        }
+        self.write("record_checked_many", |c| {
+            let mut st = c
                 .prepare_cached(
-                    "SELECT fns, names, name_fns, hosts, input_licences, checked_seq, checked_recorded
-                       FROM computed_checks
-                      WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3
-                        AND mark = '3 ' || checked_seq || ' ' || checked_recorded",
+                    "UPDATE computed_checks
+                        SET checked_seq = max(checked_seq, ?4), checked_recorded = max(checked_recorded, ?5),
+                            mark = '3 ' || max(checked_seq, ?4) || ' ' || max(checked_recorded, ?5)
+                      WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3 AND mark = '3 ' || ?6 || ' ' || ?7
+                        AND checked_seq = ?6 AND checked_recorded = ?7",
                 )
-                .db()?
-                .query_row([cell_id, tx, asof], |r| {
-                    let list = |i: usize| r.get::<_, String>(i).map(|s| split_list(&s));
-                    let held = crate::Lineage {
-                        fns: list(0)?,
-                        names: list(1)?,
-                        name_fns: list(2)?,
-                        hosts: list(3)?,
-                        input_licences: list(4)?,
-                    };
-                    Ok((held, r.get::<_, i64>(5)?, r.get::<_, String>(6)?))
-                })
-                .optional()
                 .db()?;
-            let Some((held, seq, recorded)) = row else { return Ok(()) };
-            let all = held.with(lineage, checked.0 >= seq);
-            let (seq, recorded) = (seq.max(checked.0), recorded.as_str().max(checked.1));
-            c.prepare_cached(
-                "UPDATE computed_checks SET fns = ?4, names = ?5, name_fns = ?6, hosts = ?7, input_licences = ?8,
-                        checked_seq = ?9, checked_recorded = ?10, mark = '3 ' || ?9 || ' ' || ?10
-                  WHERE cell_id = ?1 AND tx = ?2 AND asof = ?3",
-            )
-            .db()?
-            .execute(rusqlite::params![
-                cell_id,
-                tx,
-                asof,
-                join_list(&all.fns),
-                join_list(&all.names),
-                join_list(&all.name_fns),
-                join_list(&all.hosts),
-                join_list(&all.input_licences),
-                seq,
-                recorded
-            ])
-            .db()?;
+            for m in items {
+                match m.lineage {
+                    Some(lineage) => widen_check_on(c, m.cell_id, m.tx, m.asof, lineage, m.checked)?,
+                    None => {
+                        st.execute(rusqlite::params![
+                            m.cell_id,
+                            m.tx,
+                            m.asof,
+                            m.checked.0,
+                            m.checked.1,
+                            m.read.0,
+                            m.read.1
+                        ])
+                        .db()?;
+                    }
+                }
+            }
             Ok(())
         })
     }

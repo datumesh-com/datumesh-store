@@ -244,6 +244,21 @@ impl core::fmt::Debug for datumesh_store::ChangeMarker
 pub fn datumesh_store::ChangeMarker::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for datumesh_store::ChangeMarker
 impl core::marker::StructuralPartialEq for datumesh_store::ChangeMarker
+#[non_exhaustive] pub struct datumesh_store::CheckMove<'a>
+pub datumesh_store::CheckMove::asof: &'a str
+pub datumesh_store::CheckMove::cell_id: &'a str
+pub datumesh_store::CheckMove::checked: (i64, &'a str)
+pub datumesh_store::CheckMove::lineage: core::option::Option<&'a datumesh_store::Lineage>
+pub datumesh_store::CheckMove::read: (i64, &'a str)
+pub datumesh_store::CheckMove::tx: &'a str
+impl<'a> datumesh_store::CheckMove<'a>
+pub fn datumesh_store::CheckMove<'a>::new(&'a str, &'a str, &'a str, (i64, &'a str), (i64, &'a str)) -> Self
+pub fn datumesh_store::CheckMove<'a>::widen(self, &'a datumesh_store::Lineage) -> Self
+impl<'a> core::clone::Clone for datumesh_store::CheckMove<'a>
+pub fn datumesh_store::CheckMove<'a>::clone(&self) -> Self
+impl<'a> core::fmt::Debug for datumesh_store::CheckMove<'a>
+pub fn datumesh_store::CheckMove<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for datumesh_store::CheckMove<'a>
 pub struct datumesh_store::CheckRow
 pub datumesh_store::CheckRow::born_recorded: alloc::string::String
 pub datumesh_store::CheckRow::born_seq: i64
@@ -584,6 +599,7 @@ pub fn datumesh_store::PgStore::put_slice_definition(&self, &datumesh_core::slic
 pub fn datumesh_store::PgStore::put_version(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::receipts_many(&self, &[&str]) -> datumesh_store::Result<alloc::vec::Vec<core::option::Option<alloc::vec::Vec<u8>>>>
 pub fn datumesh_store::PgStore::record_checked(&self, &str, &str, &str, i64, &str) -> datumesh_store::Result<()>
+pub fn datumesh_store::PgStore::record_checked_many(&self, &[datumesh_store::CheckMove<'_>]) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::record_function_test(&self, &str, &str, &str, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::record_namespace_failure(&self, &str, &str, u32) -> datumesh_store::Result<core::option::Option<datumesh_store::Namespace>>
 pub fn datumesh_store::PgStore::record_namespace_success(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Namespace>>
@@ -792,6 +808,7 @@ pub fn datumesh_store::SqliteStore::put_slice_definition(&self, &datumesh_core::
 pub fn datumesh_store::SqliteStore::put_version(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::receipts_many(&self, &[&str]) -> datumesh_store::Result<alloc::vec::Vec<core::option::Option<alloc::vec::Vec<u8>>>>
 pub fn datumesh_store::SqliteStore::record_checked(&self, &str, &str, &str, i64, &str) -> datumesh_store::Result<()>
+pub fn datumesh_store::SqliteStore::record_checked_many(&self, &[datumesh_store::CheckMove<'_>]) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::record_function_test(&self, &str, &str, &str, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::record_namespace_failure(&self, &str, &str, u32) -> datumesh_store::Result<core::option::Option<datumesh_store::Namespace>>
 pub fn datumesh_store::SqliteStore::record_namespace_success(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Namespace>>
@@ -1000,6 +1017,7 @@ pub fn datumesh_store::Store::put_slice_definition(&self, &datumesh_core::slice:
 pub fn datumesh_store::Store::put_version(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::receipts_many(&self, &[&str]) -> datumesh_store::Result<alloc::vec::Vec<core::option::Option<alloc::vec::Vec<u8>>>>
 pub fn datumesh_store::Store::record_checked(&self, &str, &str, &str, i64, &str) -> datumesh_store::Result<()>
+pub fn datumesh_store::Store::record_checked_many(&self, &[datumesh_store::CheckMove<'_>]) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::record_function_test(&self, &str, &str, &str, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::Store::record_namespace_failure(&self, &str, &str, u32) -> datumesh_store::Result<core::option::Option<datumesh_store::Namespace>>
 pub fn datumesh_store::Store::record_namespace_success(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Namespace>>
@@ -1128,6 +1146,7 @@ pub fn datumesh_store::PgStore::put_slice_definition(&self, &datumesh_core::slic
 pub fn datumesh_store::PgStore::put_version(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::receipts_many(&self, &[&str]) -> datumesh_store::Result<alloc::vec::Vec<core::option::Option<alloc::vec::Vec<u8>>>>
 pub fn datumesh_store::PgStore::record_checked(&self, &str, &str, &str, i64, &str) -> datumesh_store::Result<()>
+pub fn datumesh_store::PgStore::record_checked_many(&self, &[datumesh_store::CheckMove<'_>]) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::record_function_test(&self, &str, &str, &str, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::record_namespace_failure(&self, &str, &str, u32) -> datumesh_store::Result<core::option::Option<datumesh_store::Namespace>>
 pub fn datumesh_store::PgStore::record_namespace_success(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Namespace>>
@@ -1256,6 +1275,7 @@ pub fn datumesh_store::SqliteStore::put_slice_definition(&self, &datumesh_core::
 pub fn datumesh_store::SqliteStore::put_version(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::receipts_many(&self, &[&str]) -> datumesh_store::Result<alloc::vec::Vec<core::option::Option<alloc::vec::Vec<u8>>>>
 pub fn datumesh_store::SqliteStore::record_checked(&self, &str, &str, &str, i64, &str) -> datumesh_store::Result<()>
+pub fn datumesh_store::SqliteStore::record_checked_many(&self, &[datumesh_store::CheckMove<'_>]) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::record_function_test(&self, &str, &str, &str, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::record_namespace_failure(&self, &str, &str, u32) -> datumesh_store::Result<core::option::Option<datumesh_store::Namespace>>
 pub fn datumesh_store::SqliteStore::record_namespace_success(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Namespace>>
