@@ -13,7 +13,7 @@
 mod common;
 
 use common::*;
-use datumesh_store::{Error, Store};
+use datumesh_store::Error;
 
 const CLASS: &str = "rates.example.org/fx_pair";
 const RATE: &str = "rates.example.org/fx_pair/rate";
