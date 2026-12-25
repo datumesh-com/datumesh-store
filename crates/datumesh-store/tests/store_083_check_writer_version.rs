@@ -192,7 +192,7 @@ fn old_checks_are_not_handed_out_after_the_migration(b: Backend) {
 }
 
 /// 2. Over an old row the new check takes its place and is handed out; over a current row `put_check_if_absent` changes
-/// nothing.
+///    nothing.
 fn a_new_check_takes_the_place_of_an_old_one_and_a_current_one_is_kept(b: Backend) {
     let w = old_world(b);
     migrate_all(&w.db);
@@ -284,10 +284,10 @@ impl W {
 }
 
 /// 7. An old process's `record_checked` is an UPDATE of the row (its statement: `checked_seq`, `checked_recorded` of the key).
-/// The writer column holds a mark, "1 <checked_seq> <checked_recorded>", and the store trusts a row only while the mark says
-/// what those two columns say; an old UPDATE moves the two and leaves the mark, so the row falls out of trust. Then
-/// `put_check_if_absent` replaces that row and it is handed out again; and the present store's own `record_checked` on a
-/// current row leaves it handed out, at the moved point.
+///    The writer column holds a mark, "1 <checked_seq> <checked_recorded>", and the store trusts a row only while the mark says
+///    what those two columns say; an old UPDATE moves the two and leaves the mark, so the row falls out of trust. Then
+///    `put_check_if_absent` replaces that row and it is handed out again; and the present store's own `record_checked` on a
+///    current row leaves it handed out, at the moved point.
 fn an_old_process_record_checked_on_a_current_row_makes_it_untrusted(b: Backend) {
     let w = old_world(b);
     migrate_all(&w.db);

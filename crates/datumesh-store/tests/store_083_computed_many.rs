@@ -75,7 +75,7 @@ impl W {
 }
 
 /// f. Three items, the middle one conflicting (another receipt is already the computed version at its cell, tx and
-/// asof): the others are written with their checks, the middle one says Conflict and its version is the earlier one.
+///    asof): the others are written with their checks, the middle one says Conflict and its version is the earlier one.
 fn a_conflict_in_the_middle_leaves_the_others_written(b: Backend) {
     let w = W::new(b);
     let (r2, r3, r4) = (w.put("102", 2), w.put("103", 3), w.put("104", 4));
@@ -101,7 +101,7 @@ fn a_conflict_in_the_middle_leaves_the_others_written(b: Backend) {
 }
 
 /// g. An item whose receipt is not stored: the call fails and none of its versions (or checks) is left, the items
-/// before it included.
+///    before it included.
 fn an_item_whose_receipt_is_not_stored_fails_the_whole_call(b: Backend) {
     let w = W::new(b);
     let r2 = w.put("102", 2);
@@ -121,7 +121,7 @@ fn an_item_whose_receipt_is_not_stored_fails_the_whole_call(b: Backend) {
 }
 
 /// h. Born order number, lineage and as-of of each check are those given, as `put_computed_checked` writes them (a
-/// reference store written item by item), and no order number of `versions` is used up.
+///    reference store written item by item), and no order number of `versions` is used up.
 fn the_checks_are_as_put_computed_checked_writes_them_and_no_order_number_is_used(b: Backend) {
     let w = W::new(b);
     let reference = W::new(b);

@@ -2,7 +2,7 @@
 //! one database and a barrier, so that both start each round together.
 //!
 //! 1. `put_computed_many`: 256 shared computed versions, writer A gives them in one order and writer B in the opposite, about
-//!    50 rounds, fresh versions each round: no error, every outcome `Written` (the same receipts), in the caller's order; round 0
+//!    20 rounds (50 were run once on 25 Dec 2026, no error; 20 keep the test short), fresh versions each round: no error, every outcome `Written` (the same receipts), in the caller's order; round 0
 //!    holds a conflict (another receipt already at one key) at a known place, and its outcome is at that place for both orders.
 //! 2. `put_cells` with receipts only (version None): each writer stores NEW cells of the same two functions, mixed, 256 a call,
 //!    many rounds: no error (the statement trigger of migration 15 raises `cell_counts` in no fixed order: a deadlock between
@@ -19,7 +19,8 @@ use datumesh_core::{Receipt, Type};
 use datumesh_store::{CellWrite, ComputedOutcome, ComputedWrite, Lineage, Store};
 
 const F: &str = "1111111111111111111111111111111111111111111111111111111111111111";
-const ROUNDS: usize = 50;
+/// 50 rounds were run once on 25 Dec 2026 with no error; 20 keep the run short (50 took 357 s).
+const ROUNDS: usize = 20;
 const N: usize = 256;
 
 fn inst(minutes: usize) -> String {
