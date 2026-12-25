@@ -5,18 +5,18 @@
 //! proved fault; datumesh-local runs on SQLite without a recording clock). These tests use a store with no recording clock.
 //!
 //! 1. nothing changed: every name stands; 2. a name bound to another function, dated after the check: it does not stand; 3. the
-//! same dated BEFORE the check and stored later: it does not stand (and its `name_tx` alone would have looked seen); 4. bound again
-//! to the SAME function: it stands; 5. closed (a withdrawn name): it resolves to nothing as of the close, so it does not stand
-//! (the doc: "whether each of its names resolves as of `asof` to the function it resolved to then"), and stands as of an `asof`
-//! before the close; 6. `asof` in the past against a later binding: it stands as of that `asof`; 7. a lineage with no names, and
-//! with two names of which one moved; 8. the high-water returned with it equals `high_water`'s own.
+//!    same dated BEFORE the check and stored later: it does not stand (and its `name_tx` alone would have looked seen); 4. bound again
+//!    to the SAME function: it stands; 5. closed (a withdrawn name): it resolves to nothing as of the close, so it does not stand
+//!    (the doc: "whether each of its names resolves as of `asof` to the function it resolved to then"), and stands as of an `asof`
+//!    before the close; 6. `asof` in the past against a later binding: it stands as of that `asof`; 7. a lineage with no names, and
+//!    with two names of which one moved; 8. the high-water returned with it equals `high_water`'s own.
 
 #[macro_use]
 mod common;
 
 use common::*;
 use datumesh_core::Type;
-use datumesh_store::{Lineage, Store};
+use datumesh_store::Lineage;
 
 const NAME_F: &str = "slices.example.org/f";
 const NAME_G: &str = "slices.example.org/g";
@@ -87,7 +87,7 @@ fn a_name_bound_to_another_function_after_the_check_does_not_stand(b: Backend) {
 }
 
 /// 3. The same dated BEFORE the check (day 3, the check at day 5) and stored later, in a store without a recording clock: it
-/// does not stand, though its `name_tx` (day 3) is not after the check's recording (day 5).
+///    does not stand, though its `name_tx` (day 3) is not after the check's recording (day 5).
 fn a_binding_dated_before_the_check_and_stored_later_does_not_stand(b: Backend) {
     let w = W::new(b);
     let l = w.lineage(&[(NAME_F, &w.hf)]);
