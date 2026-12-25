@@ -1845,6 +1845,11 @@ pub trait Store: Resolver + sealed::Sealed {
     /// Records that the computed version (`cell_id`, `tx`, `asof`) was found fresh at `checked_seq` and
     /// `checked_recorded` (a recheck moves its check; the version's born values stay). One statement; it writes
     /// no row, only moves the check of a row that exists. Since 0.7.4.
+    ///
+    /// The caller must have read the check and found that it names all its proof rested on; a check of this release only
+    /// ever gains names, so that still holds at the write. An earlier release writing to the same store can break it
+    /// (it spoils the check, another process writes it anew with fewer names in between): do not run releases before
+    /// 0.8.3 on a store that a later one writes to.
     fn record_checked(
         &self,
         cell_id: &str,
