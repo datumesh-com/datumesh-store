@@ -157,11 +157,21 @@ impl PgStore {
 
     /// Runs `f` on a pooled connection; a database or pool failure is logged.
     fn run<T>(&self, op: &'static str, f: impl FnOnce(&mut Conn) -> Result<T>) -> Result<T> {
-        let result = self.pool.get().and_then(|mut c| f(&mut c));
-        if let Err(e @ (Error::Database(_) | Error::PoolTimeout)) = &result {
-            tracing::error!(target: "datumesh_store", op, error = %e, "database failure");
+        logged(op, self.pool.get().and_then(|mut c| f(&mut c)))
+    }
+
+    /// [`run`](PgStore::run) for a transaction of many rows, all or nothing: made again when the server ended it to break a
+    /// deadlock (40P01) with another writer of the same rows, which left nothing of it; at most twice.
+    fn run_again<T>(&self, op: &'static str, mut f: impl FnMut(&mut Conn) -> Result<T>) -> Result<T> {
+        for _ in 0..2 {
+            match self.pool.get().and_then(|mut c| f(&mut c)) {
+                Err(Error::Database(e)) if e.sqlstate() == Some("40P01") => {
+                    tracing::debug!(target: "datumesh_store", op, "a deadlock with another writer: made again");
+                }
+                result => return logged(op, result),
+            }
         }
-        result
+        self.run(op, f)
     }
 
     /// Versions from rows of (tx, receipt_hash, asof, withdrawn).
@@ -197,6 +207,14 @@ impl PgStore {
             Ok(PgStore::version_rows(&rows, cell_id)?.pop())
         })
     }
+}
+
+/// `result`, a failure of the database logged.
+fn logged<T>(op: &'static str, result: Result<T>) -> Result<T> {
+    if let Err(e @ (Error::Database(_) | Error::PoolTimeout)) = &result {
+        tracing::error!(target: "datumesh_store", op, error = %e, "database failure");
+    }
+    result
 }
 
 /// A version from a row of (tx, receipt_hash, asof, withdrawn, recorded, ...).
@@ -1421,11 +1439,12 @@ impl Store for PgStore {
             return Ok(Vec::new());
         }
         // Parsing (and so the first malformed receipt's error) is in item order below.
-        let prepared = parallel(items, |w| parse_receipt(w.receipt));
+        let mut parsed = Some(parallel(items, |w| parse_receipt(w.receipt)));
         let clock = self.clock.as_ref();
-        let hashes = self.run("put_cells", |c| {
+        let hashes = self.run_again("put_cells", |c| {
             let has = self.schema_has_recorded(c)?;
             let marks = has && self.schema_has_marks(c)?;
+            let prepared = parsed.take().unwrap_or_else(|| parallel(items, |w| parse_receipt(w.receipt)));
             put_cells_in(c, items, prepared, clock, has, marks)
         })?;
         tracing::debug!(target: "datumesh_store", items = items.len(), "put_cells");
@@ -2966,13 +2985,17 @@ impl Store for PgStore {
         if items.is_empty() {
             return Ok(Vec::new());
         }
-        self.run("put_computed_many", |c| {
+        // Written in one order whoever calls: two calls with the same keys wait for each other, not in a circle.
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        order.sort_by_key(|&i| (items[i].cell_id, items[i].tx, items[i].receipt_hash));
+        self.run_again("put_computed_many", |c| {
             let st = ComputedStmts::of(c)?;
             let mut t = c.client.transaction().db()?;
-            let mut out = Vec::with_capacity(items.len());
-            for w in items {
+            let mut out = vec![crate::ComputedOutcome::Written; items.len()];
+            for &i in &order {
+                let w = &items[i];
                 let check = Some((w.lineage, w.born.0, w.born.1));
-                out.push(crate::outcome_of(put_computed_in(&mut t, &st, w.cell_id, w.tx, w.receipt_hash, check))?);
+                out[i] = crate::outcome_of(put_computed_in(&mut t, &st, w.cell_id, w.tx, w.receipt_hash, check))?;
             }
             t.commit().db()?;
             Ok(out)
