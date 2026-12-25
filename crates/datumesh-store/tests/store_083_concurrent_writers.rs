@@ -16,7 +16,7 @@ use std::sync::Barrier;
 
 use common::*;
 use datumesh_core::{Receipt, Type};
-use datumesh_store::{CellWrite, ComputedOutcome, ComputedWrite, Lineage};
+use datumesh_store::{CellWrite, ComputedOutcome, ComputedWrite, Lineage, Store};
 
 const F: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 const ROUNDS: usize = 50;
