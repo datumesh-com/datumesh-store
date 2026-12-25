@@ -570,37 +570,11 @@ fn put_computed_on(
     receipt_hash: &str,
     check: Option<(&crate::Lineage, i64, &str)>,
 ) -> Result<String> {
-    let st = ComputedStmts::of(c)?;
+    let meta = c.stmt(Q::ReceiptMeta)?;
+    let put = c.stmt(Q::ComputedPut)?;
+    let get = c.stmt(Q::ComputedGet)?;
     let mut t = c.client.transaction().db()?;
-    let asof = put_computed_in(&mut t, &st, cell_id, tx, receipt_hash, check)?;
-    t.commit().db()?;
-    Ok(asof)
-}
-
-/// The statements of [`put_computed_in`], prepared before its transaction.
-struct ComputedStmts {
-    meta: postgres::Statement,
-    put: postgres::Statement,
-    get: postgres::Statement,
-}
-
-impl ComputedStmts {
-    fn of(c: &mut Conn) -> Result<ComputedStmts> {
-        Ok(ComputedStmts { meta: c.stmt(Q::ReceiptMeta)?, put: c.stmt(Q::ComputedPut)?, get: c.stmt(Q::ComputedGet)? })
-    }
-}
-
-/// [`put_computed_on`] in the caller's transaction. A [`Error::Conflict`] has written nothing and leaves the transaction
-/// usable.
-fn put_computed_in(
-    t: &mut postgres::Transaction<'_>,
-    st: &ComputedStmts,
-    cell_id: &str,
-    tx: &str,
-    receipt_hash: &str,
-    check: Option<(&crate::Lineage, i64, &str)>,
-) -> Result<String> {
-    let Some(row) = t.query_opt(&st.meta, &[&receipt_hash]).db()? else {
+    let Some(row) = t.query_opt(&meta, &[&receipt_hash]).db()? else {
         return Err(Error::NotFound { what: "receipt", key: receipt_hash.to_string() });
     };
     let (r_cell, r_tx, asof): (String, String, String) =
@@ -619,8 +593,8 @@ fn put_computed_in(
     if r_tx != tx {
         return Err(Error::Mismatch { what: "tx", expected: tx.to_string(), found: r_tx });
     }
-    if t.execute(&st.put, &[&cell_id, &tx, &asof, &receipt_hash]).db()? == 0 {
-        let stored: String = t.query_one(&st.get, &[&cell_id, &tx, &asof]).db()?.try_get(0).db()?;
+    if t.execute(&put, &[&cell_id, &tx, &asof, &receipt_hash]).db()? == 0 {
+        let stored: String = t.query_one(&get, &[&cell_id, &tx, &asof]).db()?.try_get(0).db()?;
         if stored != receipt_hash {
             return Err(Error::Conflict { hash: receipt_hash.to_string() });
         }
@@ -653,6 +627,7 @@ fn put_computed_in(
         )
         .db()?;
     }
+    t.commit().db()?;
     Ok(asof)
 }
 
@@ -2945,28 +2920,20 @@ impl Store for PgStore {
         check: &crate::Lineage,
         born: (i64, &str),
     ) -> Result<()> {
-        crate::ComputedWrite::new(cell_id, tx, receipt_hash, check, born).check()?;
+        check_hex(cell_id, 64, "cell_id")?;
+        check_instant(tx, "tx")?;
+        check_hex(receipt_hash, 64, "receipt_hash")?;
+        check_instant(born.1, "born_recorded")?;
+        if check.names.len() != check.name_fns.len() {
+            return Err(Error::Invalid(datumesh_core::Error::new(
+                ErrorCode::Schema,
+                "$",
+                "a lineage's names and their functions differ in number",
+            )));
+        }
         self.run("put_computed_checked", |c| {
             put_computed_on(c, cell_id, tx, receipt_hash, Some((check, born.0, born.1)))?;
             Ok(())
-        })
-    }
-
-    fn put_computed_many(&self, items: &[crate::ComputedWrite<'_>]) -> Result<Vec<crate::ComputedOutcome>> {
-        items.iter().try_for_each(crate::ComputedWrite::check)?;
-        if items.is_empty() {
-            return Ok(Vec::new());
-        }
-        self.run("put_computed_many", |c| {
-            let st = ComputedStmts::of(c)?;
-            let mut t = c.client.transaction().db()?;
-            let mut out = Vec::with_capacity(items.len());
-            for w in items {
-                let check = Some((w.lineage, w.born.0, w.born.1));
-                out.push(crate::outcome_of(put_computed_in(&mut t, &st, w.cell_id, w.tx, w.receipt_hash, check))?);
-            }
-            t.commit().db()?;
-            Ok(out)
         })
     }
 

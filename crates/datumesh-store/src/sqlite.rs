@@ -2119,25 +2119,19 @@ impl Store for SqliteStore {
         check: &crate::Lineage,
         born: (i64, &str),
     ) -> Result<()> {
-        crate::ComputedWrite::new(cell_id, tx, receipt_hash, check, born).check()?;
+        check_hex(cell_id, 64, "cell_id")?;
+        check_instant(tx, "tx")?;
+        check_hex(receipt_hash, 64, "receipt_hash")?;
+        check_instant(born.1, "born_recorded")?;
+        if check.names.len() != check.name_fns.len() {
+            return Err(Error::Invalid(datumesh_core::Error::new(
+                ErrorCode::Schema,
+                "$",
+                "a lineage's names and their functions differ in number",
+            )));
+        }
         self.write("put_computed_checked", |c| {
             put_computed_on(c, cell_id, tx, receipt_hash, Some((check, born.0, born.1))).map(|_| ())
-        })
-    }
-
-    fn put_computed_many(&self, items: &[crate::ComputedWrite<'_>]) -> Result<Vec<crate::ComputedOutcome>> {
-        items.iter().try_for_each(crate::ComputedWrite::check)?;
-        if items.is_empty() {
-            return Ok(Vec::new());
-        }
-        self.write("put_computed_many", |c| {
-            items
-                .iter()
-                .map(|w| {
-                    let check = Some((w.lineage, w.born.0, w.born.1));
-                    crate::outcome_of(put_computed_on(c, w.cell_id, w.tx, w.receipt_hash, check))
-                })
-                .collect()
         })
     }
 
