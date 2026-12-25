@@ -82,10 +82,11 @@ fn a_conflict_in_the_middle_leaves_the_others_written(b: Backend) {
     let other = w.put("999", 3);
     w.s.put_computed(&w.cell, &day(3), &other).unwrap();
     let (l2, l3, l4) = (lineage(&[F], &["CC-BY-4.0"]), lineage(&[G], &[]), lineage(&[F, G], &["CC0-1.0"]));
+    let (d2, d3, d4) = (day(2), day(3), day(4));
     let items = [
-        ComputedWrite::new(&w.cell, &day(2), &r2, &l2, (5, &day(2))),
-        ComputedWrite::new(&w.cell, &day(3), &r3, &l3, (6, &day(3))),
-        ComputedWrite::new(&w.cell, &day(4), &r4, &l4, (7, &day(4))),
+        ComputedWrite::new(&w.cell, &d2, &r2, &l2, (5, &d2)),
+        ComputedWrite::new(&w.cell, &d3, &r3, &l3, (6, &d3)),
+        ComputedWrite::new(&w.cell, &d4, &r4, &l4, (7, &d4)),
     ];
     let out = w.s.put_computed_many(&items).unwrap_or_else(|e| panic!("put_computed_many: {e:?}"));
     assert_eq!(out, vec![ComputedOutcome::Written, ComputedOutcome::Conflict, ComputedOutcome::Written]);
@@ -106,10 +107,9 @@ fn an_item_whose_receipt_is_not_stored_fails_the_whole_call(b: Backend) {
     let r2 = w.put("102", 2);
     let missing = w.receipt("103", 3).1; // never stored
     let l = lineage(&[F], &["CC-BY-4.0"]);
-    let items = [
-        ComputedWrite::new(&w.cell, &day(2), &r2, &l, (5, &day(2))),
-        ComputedWrite::new(&w.cell, &day(3), &missing, &l, (6, &day(3))),
-    ];
+    let (d2, d3) = (day(2), day(3));
+    let items =
+        [ComputedWrite::new(&w.cell, &d2, &r2, &l, (5, &d2)), ComputedWrite::new(&w.cell, &d3, &missing, &l, (6, &d3))];
     let r = w.s.put_computed_many(&items);
     assert!(r.is_err(), "a receipt that is not stored: the call fails, not {r:?}");
     assert_eq!(w.db.count("computed_versions"), 0, "none of its versions");
@@ -130,19 +130,17 @@ fn the_checks_are_as_put_computed_checked_writes_them_and_no_order_number_is_use
         let hash = w.put(&format!("{}", 100 + d), d);
         assert_eq!(reference.put(&format!("{}", 100 + d), d), hash, "the same receipt in both stores");
         let l = lineage(&[F, G][..1 + i % 2], &[["CC-BY-4.0", "CC0-1.0"][i % 2]]);
-        items_spec.push((d, hash, l, (10 + i as i64, day(d + 10))));
+        items_spec.push((d, day(d), hash, l, (10 + i as i64, day(d + 10))));
     }
     let horizon = (w.s.seq_horizon().unwrap(), w.s.seq_taken().unwrap());
-    let items: Vec<ComputedWrite<'_>> = items_spec
-        .iter()
-        .map(|(d, h, l, born)| ComputedWrite::new(&w.cell, &day(*d), h, l, (born.0, &born.1)))
-        .collect();
+    let items: Vec<ComputedWrite<'_>> =
+        items_spec.iter().map(|(_, tx, h, l, born)| ComputedWrite::new(&w.cell, tx, h, l, (born.0, &born.1))).collect();
     let out = w.s.put_computed_many(&items).unwrap();
     assert_eq!(out, vec![ComputedOutcome::Written; items.len()]);
-    for (d, h, l, born) in &items_spec {
+    for (d, _, h, l, born) in &items_spec {
         reference.s.put_computed_checked(&reference.cell, &day(*d), h, l, (born.0, &born.1)).unwrap();
     }
-    for (d, _, l, born) in &items_spec {
+    for (d, _, _, l, born) in &items_spec {
         let got = w.s.held_check(&w.cell, &day(*d)).unwrap().unwrap();
         let want = reference.s.held_check(&reference.cell, &day(*d)).unwrap().unwrap();
         assert_eq!(got.0, want.0, "the version at day {d}");

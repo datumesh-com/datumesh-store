@@ -23,7 +23,7 @@ const ROUNDS: usize = 50;
 const N: usize = 256;
 
 fn inst(minutes: usize) -> String {
-    format!("2025-01-{:02}T{:02}:{:02}:00.000000Z", 1 + minutes / 1440, (minutes / 60) % 24, minutes % 60)
+    format!("2024-03-{:02}T{:02}:{:02}:00.000000Z", 2 + minutes / 1440, (minutes / 60) % 24, minutes % 60)
 }
 
 fn lineage() -> Lineage {
@@ -41,7 +41,7 @@ fn two_writers_give_the_same_computed_versions_in_opposite_orders() {
     let db = PgDb::migrated();
     let (sa, sb) = (db.store(), db.store());
     put_vector_keys(&sa, &vector("receipt/stored-number"));
-    let input = sa.put_receipt(&stored_number_at("1.1", &inst(0))).unwrap();
+    let input = sa.put_receipt(&stored_number_at("1.1", "2024-03-01T00:00:00.000000Z")).unwrap();
     let cell = Receipt::from_json(&lineage_with(&[&input], "1", &inst(1), &inst(1))).unwrap().cell().id();
     let l = lineage();
     let conflict_at = 100;
