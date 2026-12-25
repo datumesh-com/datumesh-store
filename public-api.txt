@@ -71,6 +71,18 @@ impl core::hash::Hash for datumesh_store::CatalogSource
 pub fn datumesh_store::CatalogSource::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for datumesh_store::CatalogSource
 impl core::marker::StructuralPartialEq for datumesh_store::CatalogSource
+#[non_exhaustive] pub enum datumesh_store::ComputedOutcome
+pub datumesh_store::ComputedOutcome::Conflict
+pub datumesh_store::ComputedOutcome::Written
+impl core::clone::Clone for datumesh_store::ComputedOutcome
+pub fn datumesh_store::ComputedOutcome::clone(&self) -> Self
+impl core::cmp::Eq for datumesh_store::ComputedOutcome
+impl core::cmp::PartialEq for datumesh_store::ComputedOutcome
+pub fn datumesh_store::ComputedOutcome::eq(&self, &Self) -> bool
+impl core::fmt::Debug for datumesh_store::ComputedOutcome
+pub fn datumesh_store::ComputedOutcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for datumesh_store::ComputedOutcome
+impl core::marker::StructuralPartialEq for datumesh_store::ComputedOutcome
 pub enum datumesh_store::EmbedRef
 pub datumesh_store::EmbedRef::Entry
 pub datumesh_store::EmbedRef::Value
@@ -259,6 +271,19 @@ pub fn datumesh_store::ClassBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -
 impl core::hash::Hash for datumesh_store::ClassBinding
 pub fn datumesh_store::ClassBinding::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::StructuralPartialEq for datumesh_store::ClassBinding
+#[non_exhaustive] pub struct datumesh_store::ComputedWrite<'a>
+pub datumesh_store::ComputedWrite::born: (i64, &'a str)
+pub datumesh_store::ComputedWrite::cell_id: &'a str
+pub datumesh_store::ComputedWrite::lineage: &'a datumesh_store::Lineage
+pub datumesh_store::ComputedWrite::receipt_hash: &'a str
+pub datumesh_store::ComputedWrite::tx: &'a str
+impl<'a> datumesh_store::ComputedWrite<'a>
+pub fn datumesh_store::ComputedWrite<'a>::new(&'a str, &'a str, &'a str, &'a datumesh_store::Lineage, (i64, &'a str)) -> Self
+impl<'a> core::clone::Clone for datumesh_store::ComputedWrite<'a>
+pub fn datumesh_store::ComputedWrite<'a>::clone(&self) -> Self
+impl<'a> core::fmt::Debug for datumesh_store::ComputedWrite<'a>
+pub fn datumesh_store::ComputedWrite<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for datumesh_store::ComputedWrite<'a>
 pub struct datumesh_store::DatabaseError
 impl datumesh_store::DatabaseError
 pub fn datumesh_store::DatabaseError::code(&self) -> core::option::Option<&str>
@@ -544,6 +569,7 @@ pub fn datumesh_store::PgStore::put_check_if_absent(&self, &str, &str, &str, &st
 pub fn datumesh_store::PgStore::put_class(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::PgStore::put_computed(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_computed_checked(&self, &str, &str, &str, &datumesh_store::Lineage, (i64, &str)) -> datumesh_store::Result<()>
+pub fn datumesh_store::PgStore::put_computed_many(&self, &[datumesh_store::ComputedWrite<'_>]) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::ComputedOutcome>>
 pub fn datumesh_store::PgStore::put_descriptor(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::PgStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::PgStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
@@ -749,6 +775,7 @@ pub fn datumesh_store::SqliteStore::put_check_if_absent(&self, &str, &str, &str,
 pub fn datumesh_store::SqliteStore::put_class(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::SqliteStore::put_computed(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_computed_checked(&self, &str, &str, &str, &datumesh_store::Lineage, (i64, &str)) -> datumesh_store::Result<()>
+pub fn datumesh_store::SqliteStore::put_computed_many(&self, &[datumesh_store::ComputedWrite<'_>]) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::ComputedOutcome>>
 pub fn datumesh_store::SqliteStore::put_descriptor(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::SqliteStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::SqliteStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
@@ -954,6 +981,7 @@ pub fn datumesh_store::Store::put_check_if_absent(&self, &str, &str, &str, &str,
 pub fn datumesh_store::Store::put_class(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::Store::put_computed(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::put_computed_checked(&self, &str, &str, &str, &datumesh_store::Lineage, (i64, &str)) -> datumesh_store::Result<()>
+pub fn datumesh_store::Store::put_computed_many(&self, &[datumesh_store::ComputedWrite<'_>]) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::ComputedOutcome>>
 pub fn datumesh_store::Store::put_descriptor(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::Store::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::Store::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
@@ -1079,6 +1107,7 @@ pub fn datumesh_store::PgStore::put_check_if_absent(&self, &str, &str, &str, &st
 pub fn datumesh_store::PgStore::put_class(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::PgStore::put_computed(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_computed_checked(&self, &str, &str, &str, &datumesh_store::Lineage, (i64, &str)) -> datumesh_store::Result<()>
+pub fn datumesh_store::PgStore::put_computed_many(&self, &[datumesh_store::ComputedWrite<'_>]) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::ComputedOutcome>>
 pub fn datumesh_store::PgStore::put_descriptor(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::PgStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::PgStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
@@ -1204,6 +1233,7 @@ pub fn datumesh_store::SqliteStore::put_check_if_absent(&self, &str, &str, &str,
 pub fn datumesh_store::SqliteStore::put_class(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::SqliteStore::put_computed(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_computed_checked(&self, &str, &str, &str, &datumesh_store::Lineage, (i64, &str)) -> datumesh_store::Result<()>
+pub fn datumesh_store::SqliteStore::put_computed_many(&self, &[datumesh_store::ComputedWrite<'_>]) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::ComputedOutcome>>
 pub fn datumesh_store::SqliteStore::put_descriptor(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::SqliteStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::SqliteStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
