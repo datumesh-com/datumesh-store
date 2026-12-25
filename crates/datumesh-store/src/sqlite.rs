@@ -778,6 +778,80 @@ fn put_computed_on(
     Ok(asof)
 }
 
+/// The high-water of `lineage` (see [`Store::high_water`]).
+fn high_water_on(c: &Connection, lineage: &crate::Lineage, asof: Option<&str>) -> Result<crate::HighWater> {
+    let mut hw = crate::HighWater::default();
+    for f in &lineage.fns {
+        match asof {
+            None => {
+                let s: i64 = c
+                    .prepare_cached("SELECT coalesce((SELECT seq FROM function_seqs WHERE fn_hash = ?1), 0)")
+                    .db()?
+                    .query_row([f], |r| r.get(0))
+                    .db()?;
+                hw.fn_seq = hw.fn_seq.max(s);
+            }
+            Some(t) => {
+                let m: Option<(i64, String)> = c
+                    .prepare_cached(
+                        "SELECT seq_upto, recorded FROM function_marks WHERE fn_hash = ?1 AND recorded <= ?2
+                         ORDER BY recorded DESC LIMIT 1",
+                    )
+                    .db()?
+                    .query_row(rusqlite::params![f, t], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .optional()
+                    .db()?;
+                if let Some((s, r)) = m {
+                    hw.fn_seq = hw.fn_seq.max(s);
+                    if r > hw.fn_recorded {
+                        hw.fn_recorded = r;
+                    }
+                }
+            }
+        }
+    }
+    for n in &lineage.names {
+        let tx: Option<String> = c
+            .prepare_cached(
+                "SELECT max(recorded) FROM binding_records WHERE fn_name = ?1 AND (?2 IS NULL OR recorded <= ?2)",
+            )
+            .db()?
+            .query_row(rusqlite::params![n, asof], |r| r.get(0))
+            .db()?;
+        if let Some(tx) = tx {
+            if tx > hw.name_tx {
+                hw.name_tx = tx;
+            }
+        }
+    }
+    for h in &lineage.hosts {
+        let v: Option<String> = c
+            .prepare_cached("SELECT max(validated_at) FROM namespaces WHERE host = ?1")
+            .db()?
+            .query_row([h], |r| r.get(0))
+            .db()?;
+        if let Some(v) = v {
+            if v > hw.host_at {
+                hw.host_at = v;
+            }
+        }
+    }
+    Ok(hw)
+}
+
+/// Whether each name of `lineage` resolves as of `asof` to the function it resolved to then (`name_fns`).
+fn names_stand(c: &Connection, lineage: &crate::Lineage, asof: &str) -> Result<bool> {
+    let mut st = c.prepare_cached(L::NameAsof.sql()).db()?;
+    for (name, fn_hash) in lineage.names.iter().zip(&lineage.name_fns) {
+        // NULL for a closed binding: the name means nothing from then on.
+        let now: Option<Option<String>> = st.query_row([name.as_str(), asof], |r| r.get(0)).optional().db()?;
+        if now.flatten().as_ref() != Some(fn_hash) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Lists are kept as newline-separated texts (see migration 17 of the SQLite backend).
 fn join_list(v: &[String]) -> String {
     v.join("\n")
@@ -2260,64 +2334,13 @@ impl Store for SqliteStore {
     }
 
     fn high_water(&self, lineage: &crate::Lineage, asof: Option<&str>) -> Result<crate::HighWater> {
-        self.run("high_water", |c| {
-            let mut hw = crate::HighWater::default();
-            for f in &lineage.fns {
-                match asof {
-                    None => {
-                        let s: i64 = c
-                            .prepare_cached("SELECT coalesce((SELECT seq FROM function_seqs WHERE fn_hash = ?1), 0)")
-                            .db()?
-                            .query_row([f], |r| r.get(0))
-                            .db()?;
-                        hw.fn_seq = hw.fn_seq.max(s);
-                    }
-                    Some(t) => {
-                        let m: Option<(i64, String)> = c
-                            .prepare_cached(
-                                "SELECT seq_upto, recorded FROM function_marks WHERE fn_hash = ?1 AND recorded <= ?2
-                                 ORDER BY recorded DESC LIMIT 1",
-                            )
-                            .db()?
-                            .query_row(rusqlite::params![f, t], |r| Ok((r.get(0)?, r.get(1)?)))
-                            .optional()
-                            .db()?;
-                        if let Some((s, r)) = m {
-                            hw.fn_seq = hw.fn_seq.max(s);
-                            if r > hw.fn_recorded {
-                                hw.fn_recorded = r;
-                            }
-                        }
-                    }
-                }
-            }
-            for n in &lineage.names {
-                let tx: Option<String> = c
-                    .prepare_cached(
-                        "SELECT max(recorded) FROM binding_records WHERE fn_name = ?1 AND (?2 IS NULL OR recorded <= ?2)",
-                    )
-                    .db()?
-                    .query_row(rusqlite::params![n, asof], |r| r.get(0))
-                    .db()?;
-                if let Some(tx) = tx {
-                    if tx > hw.name_tx {
-                        hw.name_tx = tx;
-                    }
-                }
-            }
-            for h in &lineage.hosts {
-                let v: Option<String> = c
-                    .prepare_cached("SELECT max(validated_at) FROM namespaces WHERE host = ?1")
-                    .db()?
-                    .query_row([h], |r| r.get(0))
-                    .db()?;
-                if let Some(v) = v {
-                    if v > hw.host_at {
-                        hw.host_at = v;
-                    }
-                }
-            }
-            Ok(hw)
+        self.run("high_water", |c| high_water_on(c, lineage, asof))
+    }
+
+    fn standing(&self, lineage: &crate::Lineage, asof: &str, current: bool) -> Result<(crate::HighWater, bool)> {
+        check_instant(asof, "asof")?;
+        self.run("standing", |c| {
+            Ok((high_water_on(c, lineage, (!current).then_some(asof))?, names_stand(c, lineage, asof)?))
         })
     }
 

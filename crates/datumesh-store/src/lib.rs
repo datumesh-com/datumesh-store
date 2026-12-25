@@ -1823,6 +1823,23 @@ pub trait Store: Resolver + sealed::Sealed {
         Err(Error::Unsupported("lineage checks need a store of 0.7.4".into()))
     }
 
+    /// What a check over `lineage` is judged by as of `asof`, in one statement: its high-water ([`Store::high_water`]: the
+    /// current one when `current`, else as of `asof`), and whether each of its names resolves as of `asof` to the function
+    /// it resolved to then (`names`, `name_fns`).
+    ///
+    /// The names are judged by what they mean, not by when they were bound (`name_tx`): a binding is stamped before its
+    /// transaction commits, so one that a computation could not see may carry a time before the computation's, and would
+    /// look seen. Since 0.8.3. The default asks in several statements.
+    fn standing(&self, lineage: &Lineage, asof: &str, current: bool) -> Result<(HighWater, bool)> {
+        let hw = self.high_water(lineage, (!current).then_some(asof))?;
+        for (name, fn_hash) in lineage.names.iter().zip(&lineage.name_fns) {
+            if self.resolve_name(name, asof)?.as_ref() != Some(fn_hash) {
+                return Ok((hw, false));
+            }
+        }
+        Ok((hw, true))
+    }
+
     /// Records that the computed version (`cell_id`, `tx`, `asof`) was found fresh at `checked_seq` and
     /// `checked_recorded` (a recheck moves its check; the version's born values stay). One statement; it writes
     /// no row, only moves the check of a row that exists. Since 0.7.4.

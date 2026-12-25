@@ -595,6 +595,62 @@ fn put_computed_on(
     Ok(asof)
 }
 
+/// The high-water of `lineage`, and with `names_at` whether its names resolve as of that instant to its `name_fns` (true
+/// without it), in one statement.
+fn high_water_on(
+    c: &mut Conn,
+    lineage: &crate::Lineage,
+    asof: Option<&str>,
+    names_at: Option<&str>,
+) -> Result<(crate::HighWater, bool)> {
+    // A closed name (no function hash) and one never bound resolve to nothing.
+    const NAMES: &str = "($4::text IS NULL OR NOT EXISTS (
+            SELECT 1 FROM unnest($2::text[], $5::text[]) AS n(name, fn)
+             WHERE n.fn IS DISTINCT FROM (SELECT b.fn_hash FROM name_bindings b
+                    WHERE b.fn_name = n.name AND b.tx <= ($4::text COLLATE \"C\") ORDER BY b.tx DESC LIMIT 1)))";
+    let row = match asof {
+        None => {
+            let sql = format!(
+                "SELECT (SELECT coalesce(max(seq), 0) FROM function_seqs WHERE fn_hash = ANY($1)),
+                    '',
+                    (SELECT coalesce(max(recorded), '') FROM binding_records WHERE fn_name = ANY($2)),
+                    (SELECT coalesce(max(validated_at), '') FROM namespaces WHERE host = ANY($3)),
+                    {NAMES}"
+            );
+            c.client
+                .query_one(&sql, &[&lineage.fns, &lineage.names, &lineage.hosts, &names_at, &lineage.name_fns])
+                .db()?
+        }
+        // One probe per function into its marks (migration 21): the latest mark recorded at or before the asof.
+        Some(t) => {
+            let sql = format!(
+                "SELECT (SELECT coalesce(max(m.seq_upto), 0) FROM unnest($1::text[]) AS f(fn)
+                          CROSS JOIN LATERAL (SELECT seq_upto, recorded FROM function_marks
+                              WHERE fn_hash = f.fn AND recorded <= ($6::text COLLATE \"C\")
+                              ORDER BY recorded DESC LIMIT 1) m),
+                    (SELECT coalesce(max(m.recorded), '') FROM unnest($1::text[]) AS f(fn)
+                          CROSS JOIN LATERAL (SELECT seq_upto, recorded FROM function_marks
+                              WHERE fn_hash = f.fn AND recorded <= ($6::text COLLATE \"C\")
+                              ORDER BY recorded DESC LIMIT 1) m),
+                    (SELECT coalesce(max(recorded), '') FROM binding_records WHERE fn_name = ANY($2)
+                          AND recorded <= ($6::text COLLATE \"C\")),
+                    (SELECT coalesce(max(validated_at), '') FROM namespaces WHERE host = ANY($3)),
+                    {NAMES}"
+            );
+            c.client
+                .query_one(&sql, &[&lineage.fns, &lineage.names, &lineage.hosts, &names_at, &lineage.name_fns, &t])
+                .db()?
+        }
+    };
+    let hw = crate::HighWater {
+        fn_seq: row.try_get(0).db()?,
+        fn_recorded: row.try_get(1).db()?,
+        name_tx: row.try_get(2).db()?,
+        host_at: row.try_get(3).db()?,
+    };
+    Ok((hw, row.try_get(4).db()?))
+}
+
 /// The statements of [`put_computed_in`], prepared before its transaction.
 struct ComputedStmts {
     meta: postgres::Statement,
@@ -3095,44 +3151,12 @@ impl Store for PgStore {
     }
 
     fn high_water(&self, lineage: &crate::Lineage, asof: Option<&str>) -> Result<crate::HighWater> {
-        self.run("high_water", |c| {
-            let row = match asof {
-                None => c
-                    .client
-                    .query_one(
-                        "SELECT (SELECT coalesce(max(seq), 0) FROM function_seqs WHERE fn_hash = ANY($1)),
-                            '',
-                            (SELECT coalesce(max(recorded), '') FROM binding_records WHERE fn_name = ANY($2)),
-                            (SELECT coalesce(max(validated_at), '') FROM namespaces WHERE host = ANY($3))",
-                        &[&lineage.fns, &lineage.names, &lineage.hosts],
-                    )
-                    .db()?,
-                // One probe per function into its marks (migration 21): the latest mark recorded at or before the asof.
-                Some(t) => c
-                    .client
-                    .query_one(
-                        "SELECT (SELECT coalesce(max(m.seq_upto), 0) FROM unnest($1::text[]) AS f(fn)
-                                  CROSS JOIN LATERAL (SELECT seq_upto, recorded FROM function_marks
-                                      WHERE fn_hash = f.fn AND recorded <= ($4::text COLLATE \"C\")
-                                      ORDER BY recorded DESC LIMIT 1) m),
-                            (SELECT coalesce(max(m.recorded), '') FROM unnest($1::text[]) AS f(fn)
-                                  CROSS JOIN LATERAL (SELECT seq_upto, recorded FROM function_marks
-                                      WHERE fn_hash = f.fn AND recorded <= ($4::text COLLATE \"C\")
-                                      ORDER BY recorded DESC LIMIT 1) m),
-                            (SELECT coalesce(max(recorded), '') FROM binding_records WHERE fn_name = ANY($2)
-                                  AND recorded <= ($4::text COLLATE \"C\")),
-                            (SELECT coalesce(max(validated_at), '') FROM namespaces WHERE host = ANY($3))",
-                        &[&lineage.fns, &lineage.names, &lineage.hosts, &t],
-                    )
-                    .db()?,
-            };
-            Ok(crate::HighWater {
-                fn_seq: row.try_get(0).db()?,
-                fn_recorded: row.try_get(1).db()?,
-                name_tx: row.try_get(2).db()?,
-                host_at: row.try_get(3).db()?,
-            })
-        })
+        self.run("high_water", |c| Ok(high_water_on(c, lineage, asof, None)?.0))
+    }
+
+    fn standing(&self, lineage: &crate::Lineage, asof: &str, current: bool) -> Result<(crate::HighWater, bool)> {
+        check_instant(asof, "asof")?;
+        self.run("standing", |c| high_water_on(c, lineage, (!current).then_some(asof), Some(asof)))
     }
 
     fn record_checked(
