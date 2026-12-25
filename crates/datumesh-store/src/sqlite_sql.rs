@@ -467,6 +467,11 @@ statements! {
                        WHERE b.class_hash = ?1 AND b.tx <= ?2
                          AND b.tx = (SELECT max(c.tx) FROM class_bindings c WHERE c.class_name = b.class_name AND c.tx <= ?2)
                        ORDER BY b.class_name";
+    // Every class name's binding as of an instant, and its later ones (a close has no hash).
+    ClassBindingsFrom = "SELECT b.class_name, b.tx, b.class_hash FROM class_bindings b
+                         WHERE b.tx > ?1
+                            OR b.tx = (SELECT max(c.tx) FROM class_bindings c WHERE c.class_name = b.class_name AND c.tx <= ?1)
+                         ORDER BY b.class_name, b.tx";
 
     ManifestExists = "SELECT EXISTS (SELECT 1 FROM manifests WHERE entry = ?1)";
     ManifestPut = "INSERT INTO manifests (entry, slice_id, members_hash, fn_hash, members, bytes)

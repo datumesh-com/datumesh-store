@@ -1898,6 +1898,15 @@ impl Store for PgStore {
         })
     }
 
+    fn class_bindings_from(&self, at: &str) -> Result<Vec<(String, String, Option<String>)>> {
+        check_instant(at, "at")?;
+        self.run("class_bindings_from", |c| {
+            let st = c.stmt(Q::ClassBindingsFrom)?;
+            let rows = c.client.query(&st, &[&at]).db()?;
+            rows.iter().map(|r| Ok((r.try_get(0).db()?, r.try_get(1).db()?, r.try_get(2).db()?))).collect()
+        })
+    }
+
     fn resolve_binding(&self, fn_name: &str, asof: &str) -> Result<Option<Binding>> {
         check_function_name(fn_name, "fn_name")?;
         check_instant(asof, "asof")?;

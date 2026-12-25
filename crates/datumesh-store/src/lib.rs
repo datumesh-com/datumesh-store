@@ -1072,6 +1072,18 @@ pub trait Store: Resolver + sealed::Sealed {
         let _ = (class_hash, at);
         Err(Error::Unsupported("class names need a store of 0.5.3".into()))
     }
+    /// The class bindings from `at` on, as (class name, `tx`, class hash): for each class name the
+    /// binding as of `at` (the latest with `tx <= at`), if there is one, and every later one, by name
+    /// and then `tx`, in byte order. The class hash is `None` for a close
+    /// ([`close_binding`](Store::close_binding)): the name means no class from that `tx` on. So a
+    /// caller that keeps the answer knows what every class name means at any instant from `at` on,
+    /// until a binding is written ([`change_marker`](Store::change_marker) moves with each one). One
+    /// statement; the classes themselves are not read. A malformed instant is `E_CANON_INSTANT`. The
+    /// default is [`Error::Unsupported`].
+    fn class_bindings_from(&self, at: &str) -> Result<Vec<(String, String, Option<String>)>> {
+        let _ = at;
+        Err(Error::Unsupported("the class bindings need a store that lists them".into()))
+    }
 
     /// Records that `receipt_hash` (stored, a receipt of `cell_id` at `tx`) is a computed
     /// version of the cell. Insert-only, in any order (an older version may be added after a

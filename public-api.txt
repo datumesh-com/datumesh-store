@@ -491,6 +491,7 @@ pub fn datumesh_store::PgStore::cell_count(&self, &str, &str, &str) -> datumesh_
 pub fn datumesh_store::PgStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::PgStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
+pub fn datumesh_store::PgStore::class_bindings_from(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String, core::option::Option<alloc::string::String>)>>
 pub fn datumesh_store::PgStore::class_names_bound_to(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::close_binding(&self, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::computed_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
@@ -695,6 +696,7 @@ pub fn datumesh_store::SqliteStore::cell_count(&self, &str, &str, &str) -> datum
 pub fn datumesh_store::SqliteStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::SqliteStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
+pub fn datumesh_store::SqliteStore::class_bindings_from(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String, core::option::Option<alloc::string::String>)>>
 pub fn datumesh_store::SqliteStore::class_names_bound_to(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::close_binding(&self, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::computed_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
@@ -899,6 +901,7 @@ pub fn datumesh_store::Store::cell_count(&self, &str, &str, &str) -> datumesh_st
 pub fn datumesh_store::Store::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::Store::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::Store::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
+pub fn datumesh_store::Store::class_bindings_from(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String, core::option::Option<alloc::string::String>)>>
 pub fn datumesh_store::Store::class_names_bound_to(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::Store::close_binding(&self, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::computed_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
@@ -1023,6 +1026,7 @@ pub fn datumesh_store::PgStore::cell_count(&self, &str, &str, &str) -> datumesh_
 pub fn datumesh_store::PgStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::PgStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
+pub fn datumesh_store::PgStore::class_bindings_from(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String, core::option::Option<alloc::string::String>)>>
 pub fn datumesh_store::PgStore::class_names_bound_to(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::close_binding(&self, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::computed_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
@@ -1147,6 +1151,7 @@ pub fn datumesh_store::SqliteStore::cell_count(&self, &str, &str, &str) -> datum
 pub fn datumesh_store::SqliteStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::SqliteStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
+pub fn datumesh_store::SqliteStore::class_bindings_from(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String, core::option::Option<alloc::string::String>)>>
 pub fn datumesh_store::SqliteStore::class_names_bound_to(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::close_binding(&self, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::computed_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>

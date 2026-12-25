@@ -566,6 +566,12 @@ statements! {
                          AND b.tx = (SELECT max(c.tx) FROM class_bindings c WHERE c.class_name = b.class_name AND c.tx <= $2)
                        GROUP BY b.class_name ORDER BY b.class_name COLLATE \"C\""
         => [TEXT, TEXT];
+    // Every class name's binding as of an instant, and its later ones (a close has no hash).
+    ClassBindingsFrom = "SELECT b.class_name, b.tx, b.class_hash FROM class_bindings b
+                         WHERE b.tx > $1
+                            OR b.tx = (SELECT max(c.tx) FROM class_bindings c WHERE c.class_name = b.class_name AND c.tx <= $1)
+                         ORDER BY b.class_name COLLATE \"C\", b.tx COLLATE \"C\""
+        => [TEXT];
 
     // Manifests (0.3.1).
     ManifestPut = "INSERT INTO manifests (entry, slice_id, members_hash, fn_hash, members, bytes)

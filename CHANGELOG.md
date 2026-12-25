@@ -2,6 +2,10 @@
 
 All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
+## Unreleased
+
+- **`Store::class_bindings_from(at)`.** For each class name the binding as of `at` and every later one, as (name, `tx`, class hash), the hash `None` for a close; by name, then `tx`. One statement. datumesh-http keeps it in memory, following `change_marker`, to say what points at a class. The trait's default is `Error::Unsupported`; both stores implement it. No migration.
+
 ## 0.8.2 (2026-12-22)
 
 Patch (item 8 of datumesh-local 0.7.1): a default build can keep the descriptor of a Python function.

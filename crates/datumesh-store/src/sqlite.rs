@@ -2081,6 +2081,15 @@ impl Store for SqliteStore {
         })
     }
 
+    fn class_bindings_from(&self, at: &str) -> Result<Vec<(String, String, Option<String>)>> {
+        check_instant(at, "at")?;
+        self.run("class_bindings_from", |c| {
+            let mut st = c.prepare_cached(L::ClassBindingsFrom.sql()).db()?;
+            let rows = st.query_map([at], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).db()?;
+            rows.collect::<rusqlite::Result<Vec<_>>>().db()
+        })
+    }
+
     fn resolve_binding(&self, fn_name: &str, asof: &str) -> Result<Option<Binding>> {
         check_function_name(fn_name, "fn_name")?;
         check_instant(asof, "asof")?;
