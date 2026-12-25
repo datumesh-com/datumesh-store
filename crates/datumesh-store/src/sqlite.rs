@@ -2475,6 +2475,36 @@ impl Store for SqliteStore {
         })
     }
 
+    fn held_figures(&self, after: Option<&str>, limit: usize) -> Result<Vec<crate::HeldFigure>> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.run("held_figures", |c| {
+            c.prepare_cached(
+                "SELECT cv.cell_id, c.ns, c.fn, c.fn_hash, cv.receipt_hash, coalesce(k.checked_seq > k.born_seq, 0)
+                   FROM computed_versions cv
+                   JOIN cells c ON c.cell_id = cv.cell_id
+                   LEFT JOIN computed_checks k ON k.cell_id = cv.cell_id AND k.tx = cv.tx AND k.asof = cv.asof
+                  WHERE cv.cell_id > ?1
+                    AND NOT EXISTS (SELECT 1 FROM computed_versions l
+                                     WHERE l.cell_id = cv.cell_id AND (l.asof, l.tx) > (cv.asof, cv.tx))
+                  ORDER BY cv.cell_id LIMIT ?2",
+            )
+            .db()?
+            .query_map(rusqlite::params![after.unwrap_or(""), limit], |r| {
+                Ok(crate::HeldFigure {
+                    cell_id: r.get(0)?,
+                    ns: r.get(1)?,
+                    fn_name: r.get(2)?,
+                    fn_hash: r.get(3)?,
+                    receipt_hash: r.get(4)?,
+                    kept: r.get(5)?,
+                })
+            })
+            .db()?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .db()
+        })
+    }
+
     fn seq_horizon(&self) -> Result<i64> {
         // One writer at a time: every committed version's order number is at or below the highest one.
         self.run("seq_horizon", |c| {

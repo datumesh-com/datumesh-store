@@ -1883,6 +1883,14 @@ pub trait Store: Resolver + sealed::Sealed {
         Err(Error::Unsupported("moving many lineage checks needs a store of 0.8.3".into()))
     }
 
+    /// The held figures: for each cell with a computed version the latest one (by asof, then tx), by cell id, those after
+    /// `after`, at most `limit`. For a check of what is held ([`HeldFigure`]); it reads and judges nothing else. Since 0.8.3.
+    /// The default is [`Error::Unsupported`].
+    fn held_figures(&self, after: Option<&str>, limit: usize) -> Result<Vec<HeldFigure>> {
+        let _ = (after, limit);
+        Err(Error::Unsupported("listing the held figures needs a store of 0.8.3".into()))
+    }
+
     /// An order number such that every version with a smaller one is committed: the highest version order number
     /// assigned, when no writer is in flight (else 0, which a check never passes). One statement or two. Since 0.7.4.
     fn seq_horizon(&self) -> Result<i64> {
@@ -1912,6 +1920,24 @@ pub struct Lineage {
     pub hosts: Vec<String>,
     /// The licences of the answer's direct inputs, in the order the licence rule reads them.
     pub input_licences: Vec<String>,
+}
+
+/// A held figure, as [`Store::held_figures`] lists it: a cell and its latest computed version. Since 0.8.3.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HeldFigure {
+    /// The cell.
+    pub cell_id: String,
+    /// The cell's namespace.
+    pub ns: String,
+    /// The cell's function name.
+    pub fn_name: String,
+    /// The cell's function hash.
+    pub fn_hash: String,
+    /// The version's receipt.
+    pub receipt_hash: String,
+    /// Whether its lineage check was moved since it was made: something it rests on changed, and it was kept.
+    pub kept: bool,
 }
 
 /// One check for [`Store::record_checked_many`] to move. Since 0.8.3.

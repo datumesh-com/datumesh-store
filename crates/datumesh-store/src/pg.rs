@@ -3295,6 +3295,38 @@ impl Store for PgStore {
         })
     }
 
+    fn held_figures(&self, after: Option<&str>, limit: usize) -> Result<Vec<crate::HeldFigure>> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.run("held_figures", |c| {
+            let rows = c
+                .client
+                .query(
+                    "SELECT cv.cell_id, c.ns, c.fn, c.fn_hash, cv.receipt_hash, coalesce(k.checked_seq > k.born_seq, false)
+                   FROM computed_versions cv
+                   JOIN cells c ON c.cell_id = cv.cell_id
+                   LEFT JOIN computed_checks k ON k.cell_id = cv.cell_id AND k.tx = cv.tx AND k.asof = cv.asof
+                  WHERE cv.cell_id > $1
+                    AND NOT EXISTS (SELECT 1 FROM computed_versions l
+                                     WHERE l.cell_id = cv.cell_id AND (l.asof, l.tx) > (cv.asof, cv.tx))
+                  ORDER BY cv.cell_id LIMIT $2",
+                    &[&after.unwrap_or(""), &limit],
+                )
+                .db()?;
+            rows.iter()
+                .map(|r| {
+                    Ok(crate::HeldFigure {
+                        cell_id: r.try_get(0).db()?,
+                        ns: r.try_get(1).db()?,
+                        fn_name: r.try_get(2).db()?,
+                        fn_hash: r.try_get(3).db()?,
+                        receipt_hash: r.try_get(4).db()?,
+                        kept: r.try_get(5).db()?,
+                    })
+                })
+                .collect()
+        })
+    }
+
     fn seq_horizon(&self) -> Result<i64> {
         self.run("seq_horizon", |c| {
             // The sequence first, then the writers: a writer that took a number before the read is either

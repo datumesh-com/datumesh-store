@@ -380,6 +380,21 @@ pub fn datumesh_store::FunctionTest::eq(&self, &Self) -> bool
 impl core::fmt::Debug for datumesh_store::FunctionTest
 pub fn datumesh_store::FunctionTest::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for datumesh_store::FunctionTest
+#[non_exhaustive] pub struct datumesh_store::HeldFigure
+pub datumesh_store::HeldFigure::cell_id: alloc::string::String
+pub datumesh_store::HeldFigure::fn_hash: alloc::string::String
+pub datumesh_store::HeldFigure::fn_name: alloc::string::String
+pub datumesh_store::HeldFigure::kept: bool
+pub datumesh_store::HeldFigure::ns: alloc::string::String
+pub datumesh_store::HeldFigure::receipt_hash: alloc::string::String
+impl core::clone::Clone for datumesh_store::HeldFigure
+pub fn datumesh_store::HeldFigure::clone(&self) -> Self
+impl core::cmp::Eq for datumesh_store::HeldFigure
+impl core::cmp::PartialEq for datumesh_store::HeldFigure
+pub fn datumesh_store::HeldFigure::eq(&self, &Self) -> bool
+impl core::fmt::Debug for datumesh_store::HeldFigure
+pub fn datumesh_store::HeldFigure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for datumesh_store::HeldFigure
 pub struct datumesh_store::HighWater
 pub datumesh_store::HighWater::fn_recorded: alloc::string::String
 pub datumesh_store::HighWater::fn_seq: i64
@@ -555,6 +570,7 @@ pub fn datumesh_store::PgStore::function_tests_page(&self, &str, core::option::O
 pub fn datumesh_store::PgStore::has_bindings_under(&self, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::has_key_value(&self, &str, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::held_check(&self, &str, &str) -> datumesh_store::Result<core::option::Option<(datumesh_store::Version, core::option::Option<datumesh_store::CheckRow>)>>
+pub fn datumesh_store::PgStore::held_figures(&self, core::option::Option<&str>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::HeldFigure>>
 pub fn datumesh_store::PgStore::high_water(&self, &datumesh_store::Lineage, core::option::Option<&str>) -> datumesh_store::Result<datumesh_store::HighWater>
 pub fn datumesh_store::PgStore::inputs(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::key_is_open(&self, &str, &str) -> datumesh_store::Result<bool>
@@ -764,6 +780,7 @@ pub fn datumesh_store::SqliteStore::function_tests_page(&self, &str, core::optio
 pub fn datumesh_store::SqliteStore::has_bindings_under(&self, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::has_key_value(&self, &str, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::held_check(&self, &str, &str) -> datumesh_store::Result<core::option::Option<(datumesh_store::Version, core::option::Option<datumesh_store::CheckRow>)>>
+pub fn datumesh_store::SqliteStore::held_figures(&self, core::option::Option<&str>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::HeldFigure>>
 pub fn datumesh_store::SqliteStore::high_water(&self, &datumesh_store::Lineage, core::option::Option<&str>) -> datumesh_store::Result<datumesh_store::HighWater>
 pub fn datumesh_store::SqliteStore::inputs(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::key_is_open(&self, &str, &str) -> datumesh_store::Result<bool>
@@ -973,6 +990,7 @@ pub fn datumesh_store::Store::function_tests_page(&self, &str, core::option::Opt
 pub fn datumesh_store::Store::has_bindings_under(&self, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::Store::has_key_value(&self, &str, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::Store::held_check(&self, &str, &str) -> datumesh_store::Result<core::option::Option<(datumesh_store::Version, core::option::Option<datumesh_store::CheckRow>)>>
+pub fn datumesh_store::Store::held_figures(&self, core::option::Option<&str>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::HeldFigure>>
 pub fn datumesh_store::Store::high_water(&self, &datumesh_store::Lineage, core::option::Option<&str>) -> datumesh_store::Result<datumesh_store::HighWater>
 pub fn datumesh_store::Store::inputs(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::Store::key_is_open(&self, &str, &str) -> datumesh_store::Result<bool>
@@ -1102,6 +1120,7 @@ pub fn datumesh_store::PgStore::function_tests_page(&self, &str, core::option::O
 pub fn datumesh_store::PgStore::has_bindings_under(&self, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::has_key_value(&self, &str, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::held_check(&self, &str, &str) -> datumesh_store::Result<core::option::Option<(datumesh_store::Version, core::option::Option<datumesh_store::CheckRow>)>>
+pub fn datumesh_store::PgStore::held_figures(&self, core::option::Option<&str>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::HeldFigure>>
 pub fn datumesh_store::PgStore::high_water(&self, &datumesh_store::Lineage, core::option::Option<&str>) -> datumesh_store::Result<datumesh_store::HighWater>
 pub fn datumesh_store::PgStore::inputs(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::key_is_open(&self, &str, &str) -> datumesh_store::Result<bool>
@@ -1231,6 +1250,7 @@ pub fn datumesh_store::SqliteStore::function_tests_page(&self, &str, core::optio
 pub fn datumesh_store::SqliteStore::has_bindings_under(&self, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::has_key_value(&self, &str, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::held_check(&self, &str, &str) -> datumesh_store::Result<core::option::Option<(datumesh_store::Version, core::option::Option<datumesh_store::CheckRow>)>>
+pub fn datumesh_store::SqliteStore::held_figures(&self, core::option::Option<&str>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::HeldFigure>>
 pub fn datumesh_store::SqliteStore::high_water(&self, &datumesh_store::Lineage, core::option::Option<&str>) -> datumesh_store::Result<datumesh_store::HighWater>
 pub fn datumesh_store::SqliteStore::inputs(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::key_is_open(&self, &str, &str) -> datumesh_store::Result<bool>
