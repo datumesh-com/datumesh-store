@@ -1973,7 +1973,8 @@ impl<'a> CheckMove<'a> {
     /// The instants and the cell id are in their forms, before anything is written.
     pub(crate) fn check(&self) -> Result<()> {
         check_hex(self.cell_id, 64, "cell_id")?;
-        check_instant(self.checked.1, "checked_recorded")
+        check_instant(self.checked.1, "checked_recorded")?;
+        Ok(())
     }
 }
 

@@ -3313,7 +3313,7 @@ impl Store for PgStore {
                 )
                 .db()?;
             rows.iter()
-                .map(|r| {
+                .map(|r| -> Result<crate::HeldFigure> {
                     Ok(crate::HeldFigure {
                         cell_id: r.try_get(0).db()?,
                         ns: r.try_get(1).db()?,
