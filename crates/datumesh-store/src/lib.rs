@@ -1827,9 +1827,8 @@ pub trait Store: Resolver + sealed::Sealed {
     /// current one when `current`, else as of `asof`), and whether each of its names resolves as of `asof` to the function
     /// it resolved to then (`names`, `name_fns`).
     ///
-    /// The names are judged by what they mean, not by when they were bound (`name_tx`): a binding is stamped before its
-    /// transaction commits, so one that a computation could not see may carry a time before the computation's, and would
-    /// look seen. Since 0.8.3. The default asks in several statements.
+    /// The names are judged by what they mean, not by when they were bound (`name_tx`): with no recording clock a binding
+    /// is recorded at its own `tx`, so one of the past that is stored after a computation would look seen. Since 0.8.3. The default asks in several statements.
     fn standing(&self, lineage: &Lineage, asof: &str, current: bool) -> Result<(HighWater, bool)> {
         let hw = self.high_water(lineage, (!current).then_some(asof))?;
         for (name, fn_hash) in lineage.names.iter().zip(&lineage.name_fns) {
