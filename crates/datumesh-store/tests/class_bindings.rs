@@ -19,7 +19,7 @@
 mod common;
 
 use common::*;
-use datumesh_store::{ChangeMarker, Store};
+use datumesh_store::ChangeMarker;
 
 const T0: &str = "2024-03-14T00:00:00.000000Z";
 const T1: &str = "2024-03-15T16:00:00.000000Z";
