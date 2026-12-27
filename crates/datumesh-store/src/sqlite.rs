@@ -2248,6 +2248,16 @@ impl Store for SqliteStore {
         })
     }
 
+    fn bound_functions(&self, fn_name: &str, asof: &str) -> Result<Vec<String>> {
+        check_function_name(fn_name, "fn_name")?;
+        check_instant(asof, "asof")?;
+        self.run("bound_functions", |c| {
+            let mut st = c.prepare_cached(L::BoundFunctions.sql()).db()?;
+            let rows = st.query_map([fn_name, asof], |r| r.get(0)).db()?;
+            rows.collect::<rusqlite::Result<Vec<String>>>().db()
+        })
+    }
+
     fn put_computed(&self, cell_id: &str, tx: &str, receipt_hash: &str) -> Result<()> {
         check_hex(cell_id, 64, "cell_id")?;
         check_instant(tx, "tx")?;

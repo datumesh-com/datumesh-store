@@ -2075,6 +2075,16 @@ impl Store for PgStore {
         })
     }
 
+    fn bound_functions(&self, fn_name: &str, asof: &str) -> Result<Vec<String>> {
+        check_function_name(fn_name, "fn_name")?;
+        check_instant(asof, "asof")?;
+        self.run("bound_functions", |c| {
+            let st = c.stmt(Q::BoundFunctions)?;
+            let rows = c.client.query(&st, &[&fn_name, &asof]).db()?;
+            rows.iter().map(|r| r.try_get(0).db()).collect()
+        })
+    }
+
     fn resolve_name(&self, fn_name: &str, asof: &str) -> Result<Option<String>> {
         check_function_name(fn_name, "fn_name")?;
         check_instant(asof, "asof")?;

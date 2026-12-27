@@ -179,6 +179,38 @@ pub(crate) fn instant_after(s: &str) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{se:02}.{us:06}Z")
 }
 
+/// The instant one microsecond before `s` (the form [`instant_after`] takes); `None` for the first instant
+/// there is, and for a text that is not an instant.
+fn instant_before(s: &str) -> Option<String> {
+    if s.len() != 27 || !s.is_ascii() {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| s[r].parse::<u64>().ok();
+    let (mut y, mut mo, mut d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let time = ((num(11..13)? * 60 + num(14..16)?) * 60 + num(17..19)?) * 1_000_000 + num(20..26)?;
+    if time > 0 {
+        let t = time - 1;
+        let (us, se) = (t % 1_000_000, t / 1_000_000);
+        return Some(format!("{}T{:02}:{:02}:{:02}.{us:06}Z", &s[..10], se / 3600, se / 60 % 60, se % 60));
+    }
+    if d > 1 {
+        d -= 1;
+    } else {
+        if mo > 1 {
+            mo -= 1;
+        } else {
+            (y, mo) = (y.checked_sub(1).filter(|y| *y > 0)?, 12);
+        }
+        d = match mo {
+            4 | 6 | 9 | 11 => 30,
+            2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
+            2 => 28,
+            _ => 31,
+        };
+    }
+    Some(format!("{y:04}-{mo:02}-{d:02}T23:59:59.999999Z"))
+}
+
 /// The later of two instants of the same fixed-width form (their text order).
 pub(crate) fn later_of(a: &str, b: &str) -> String {
     if a >= b {
@@ -1052,6 +1084,29 @@ pub trait Store: Resolver + sealed::Sealed {
     /// A name bound again to a hash it meant before (even the hash of the binding before
     /// it) begins again: the later binding's `tx`. Since 0.3.0.
     fn resolve_binding(&self, fn_name: &str, asof: &str) -> Result<Option<Binding>>;
+    /// Every function hash `fn_name` was ever bound to by a binding that began at or before `asof`, closed
+    /// ones included: each once, in the order they first began. Empty for a name never bound by then.
+    /// Provisional (SPEC 15.12: whether a function read by this name can stop).
+    ///
+    /// The default walks back from `asof` with [`resolve_binding`](Store::resolve_binding), which answers
+    /// `None` while a name is closed: it does not see past a gap, and gives only the bindings after the
+    /// last one. The stores of this crate see all of them.
+    fn bound_functions(&self, fn_name: &str, asof: &str) -> Result<Vec<String>> {
+        let mut back = Vec::new();
+        let mut at = Some(asof.to_string());
+        while let Some(t) = at {
+            let Some(b) = self.resolve_binding(fn_name, &t)? else { break };
+            back.push(b.fn_hash);
+            at = instant_before(&b.tx);
+        }
+        let mut out: Vec<String> = Vec::new();
+        for h in back.into_iter().rev() {
+            if !out.contains(&h) {
+                out.push(h);
+            }
+        }
+        Ok(out)
+    }
 
     /// Stores a class descriptor (SPEC 16.1, 16.2) under its class hash and returns the hash.
     /// Since 0.4.1.

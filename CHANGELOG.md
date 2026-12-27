@@ -4,6 +4,7 @@ All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
 ## Unreleased
 
+- **`Store::bound_functions(fn_name, asof)`** (provisional): every function hash a name was ever bound to by a binding that began at or before `asof`, closed ones included, each once, in the order they first began. An engine asks it whether a function read by that name can stop (SPEC 15.12). One statement in both stores, no migration; the trait's default walks back with `resolve_binding` and does not see past a gap.
 - **`Store::standing(lineage, asof, current)`**: the high-water of a lineage and, in the same statement, whether each of its names still resolves to the function it resolved to. In a store without a recording clock a binding is recorded at its own `tx`, so one of the past that is stored after a computation looked already seen (`name_tx`); what a name means is judged now, not when it was bound. `high_water` is unchanged; no migration.
 - **`Store::put_computed_many(items)`**, with `ComputedWrite` and `ComputedOutcome`: many computed versions with their checks in one transaction, one outcome for each (written, or a conflict that leaves the others). The trait's default loops over `put_computed_checked`.
 - **PostgreSQL: a deadlock between two writers of the same rows is made again**, in `put_cells` and `put_computed_many` (one transaction each, all or nothing), at most twice; before, one of the two calls failed with 40P01. `put_computed_many` also writes its items in one order.

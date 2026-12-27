@@ -452,6 +452,9 @@ statements! {
                VALUES (?1, ?2, ?3, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
     NameAsof = "SELECT fn_hash FROM name_bindings WHERE fn_name = ?1 AND tx <= ?2 ORDER BY tx DESC LIMIT 1";
     BindingAsof = "SELECT fn_hash, tx FROM name_bindings WHERE fn_name = ?1 AND tx <= ?2 ORDER BY tx DESC LIMIT 1";
+    // Every function a name was bound to by ?2, by when it first was; a close has no hash.
+    BoundFunctions = "SELECT fn_hash FROM name_bindings WHERE fn_name = ?1 AND tx <= ?2 AND fn_hash IS NOT NULL
+                       GROUP BY fn_hash ORDER BY min(tx)";
     // Whether a name is bound as a function, or as a class (any binding): one namespace of names.
     NameBound = "SELECT EXISTS (SELECT 1 FROM name_bindings WHERE fn_name = ?1)";
     ClassNameBound = "SELECT EXISTS (SELECT 1 FROM class_bindings WHERE class_name = ?1)";

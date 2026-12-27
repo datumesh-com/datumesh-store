@@ -536,6 +536,7 @@ pub fn datumesh_store::PgStore::barrier(&self) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::bind_class(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::bind_name(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::blob(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::borrow::Cow<'_, [u8]>>>
+pub fn datumesh_store::PgStore::bound_functions(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::bound_names(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::catalog_entries_all(&self, usize) -> datumesh_store::Result<alloc::vec::Vec<(datumesh_store::CatalogKind, alloc::string::String, alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::PgStore::catalog_entries_with_facets(&self) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::FacetedEntry>>
@@ -746,6 +747,7 @@ pub fn datumesh_store::SqliteStore::barrier(&self) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::bind_class(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::bind_name(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::blob(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::borrow::Cow<'_, [u8]>>>
+pub fn datumesh_store::SqliteStore::bound_functions(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::bound_names(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::catalog_entries_all(&self, usize) -> datumesh_store::Result<alloc::vec::Vec<(datumesh_store::CatalogKind, alloc::string::String, alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::SqliteStore::catalog_entries_with_facets(&self) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::FacetedEntry>>
@@ -956,6 +958,7 @@ pub fn datumesh_store::Store::barrier(&self) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::bind_class(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::bind_name(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::blob(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::borrow::Cow<'_, [u8]>>>
+pub fn datumesh_store::Store::bound_functions(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::Store::bound_names(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::Store::catalog_entries_all(&self, usize) -> datumesh_store::Result<alloc::vec::Vec<(datumesh_store::CatalogKind, alloc::string::String, alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::Store::catalog_entries_with_facets(&self) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::FacetedEntry>>
@@ -1086,6 +1089,7 @@ pub fn datumesh_store::PgStore::barrier(&self) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::bind_class(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::bind_name(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::blob(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::borrow::Cow<'_, [u8]>>>
+pub fn datumesh_store::PgStore::bound_functions(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::bound_names(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::catalog_entries_all(&self, usize) -> datumesh_store::Result<alloc::vec::Vec<(datumesh_store::CatalogKind, alloc::string::String, alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::PgStore::catalog_entries_with_facets(&self) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::FacetedEntry>>
@@ -1216,6 +1220,7 @@ pub fn datumesh_store::SqliteStore::barrier(&self) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::bind_class(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::bind_name(&self, &str, &str, &str) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::blob(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::borrow::Cow<'_, [u8]>>>
+pub fn datumesh_store::SqliteStore::bound_functions(&self, &str, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::bound_names(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::catalog_entries_all(&self, usize) -> datumesh_store::Result<alloc::vec::Vec<(datumesh_store::CatalogKind, alloc::string::String, alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::SqliteStore::catalog_entries_with_facets(&self) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::FacetedEntry>>
