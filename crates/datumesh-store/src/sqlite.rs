@@ -866,6 +866,10 @@ fn split_list(s: &str) -> Vec<String> {
 }
 
 /// The work of [`crate::Store::widen_check`], in the caller's transaction.
+///
+/// The first number of a check's mark is the generation of the rules it was made and moved by, and a store trusts its own
+/// generation only. 1: store 0.8.3. 2: a build between, never released (the publishers of computed cells count in `hosts`,
+/// but a moved check did not yet name what the new proof rested on). 3: this one. So nothing is missing between 1 and 3.
 fn widen_check_on(
     c: &Connection,
     cell_id: &str,

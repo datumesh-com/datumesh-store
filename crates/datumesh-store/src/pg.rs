@@ -665,6 +665,8 @@ impl ComputedStmts {
 }
 
 /// The work of [`crate::Store::widen_check`], in the caller's transaction.
+///
+/// Why a mark begins with 3 and not with 2: see the same function in sqlite.rs.
 fn widen_check_in(
     t: &mut postgres::Transaction<'_>,
     cell_id: &str,
