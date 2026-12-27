@@ -52,9 +52,13 @@ fn several_bindings_and_one_after_the_asof(b: Backend) {
     assert_eq!(at(s, NAME, EARLY), Vec::<String>::new());
     assert_eq!(at(s, NAME, "2024-03-15T15:59:59.999999Z"), Vec::<String>::new(), "a microsecond before the first");
     // A binding that began exactly at asof is in.
-    assert_eq!(at(s, NAME, T1), [a.clone()]);
-    assert_eq!(at(s, NAME, "2024-03-17T00:00:00.000000Z"), [a.clone()]);
-    assert_eq!(at(s, NAME, "2024-03-18T09:59:59.999999Z"), [a.clone()], "the second began a microsecond later");
+    assert_eq!(at(s, NAME, T1), std::slice::from_ref(&a));
+    assert_eq!(at(s, NAME, "2024-03-17T00:00:00.000000Z"), std::slice::from_ref(&a));
+    assert_eq!(
+        at(s, NAME, "2024-03-18T09:59:59.999999Z"),
+        std::slice::from_ref(&a),
+        "the second began a microsecond later"
+    );
     assert_eq!(at(s, NAME, T2), [a.clone(), b.clone()]);
     // The third began after asof: it is not in.
     assert_eq!(at(s, NAME, "2024-03-20T08:29:59.999999Z"), [a.clone(), b.clone()]);
@@ -110,7 +114,7 @@ fn the_same_hash_bound_twice_in_a_row_is_listed_once(b: Backend) {
     let [a, _, _] = three(s);
     s.bind_name(NAME, &a, T1).unwrap();
     s.bind_name(NAME, &a, T2).unwrap();
-    assert_eq!(at(s, NAME, T2), [a.clone()]);
+    assert_eq!(at(s, NAME, T2), std::slice::from_ref(&a));
     assert_eq!(at(s, NAME, END), [a]);
 }
 
@@ -123,11 +127,11 @@ fn a_closed_binding_is_listed_and_so_is_a_later_one(b: Backend) {
     s.close_binding(NAME, T2).unwrap();
     s.bind_name(NAME, &b, T3).unwrap();
 
-    assert_eq!(at(s, NAME, "2024-03-18T09:59:59.999999Z"), [a.clone()]);
+    assert_eq!(at(s, NAME, "2024-03-18T09:59:59.999999Z"), std::slice::from_ref(&a));
     // From the close on nothing answers, but the closed binding is still one the name had.
     assert_eq!(s.resolve_name(NAME, T2).unwrap(), None);
-    assert_eq!(at(s, NAME, T2), [a.clone()]);
-    assert_eq!(at(s, NAME, "2024-03-20T08:29:59.999999Z"), [a.clone()], "in the gap");
+    assert_eq!(at(s, NAME, T2), std::slice::from_ref(&a));
+    assert_eq!(at(s, NAME, "2024-03-20T08:29:59.999999Z"), std::slice::from_ref(&a), "in the gap");
     // After the gap both: the walk back from the later binding with resolve_binding would end at the gap.
     assert_eq!(at(s, NAME, T3), [a.clone(), b.clone()]);
     assert_eq!(at(s, NAME, END), [a, b]);
@@ -141,7 +145,7 @@ fn a_closed_name_bound_again_to_the_same_hash_is_listed_once(b: Backend) {
     s.bind_name(NAME, &a, T1).unwrap();
     s.close_binding(NAME, T2).unwrap();
     s.bind_name(NAME, &a, T3).unwrap();
-    assert_eq!(at(s, NAME, T2), [a.clone()]);
+    assert_eq!(at(s, NAME, T2), std::slice::from_ref(&a));
     assert_eq!(at(s, NAME, END), [a]);
 }
 
@@ -164,7 +168,7 @@ fn an_unknown_name_has_none_and_another_names_bindings_do_not_count(b: Backend) 
     assert_eq!(at(s, NAME, END), Vec::<String>::new(), "nothing bound at all");
     s.bind_name(NAME, &a, T1).unwrap();
     s.bind_name(OTHER, &b, T2).unwrap();
-    assert_eq!(at(s, NAME, END), [a.clone()]);
+    assert_eq!(at(s, NAME, END), std::slice::from_ref(&a));
     assert_eq!(at(s, OTHER, END), [b]);
     assert_eq!(at(s, "rates.example.org/never_bound", END), Vec::<String>::new());
     assert_eq!(at(s, "other.example.org/fx_rate", END), Vec::<String>::new(), "the same function name, another host");
