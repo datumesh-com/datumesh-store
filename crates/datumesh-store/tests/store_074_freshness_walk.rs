@@ -300,7 +300,8 @@ fn the_migrated_database_has_no_new_trigger_and_no_foreign_key(b: Backend) {
     let (i, _) = the_migration(b);
     let before = TestDb::empty(b);
     apply_by_hand(&before, &migrations_of(b)[..i]);
-    let after = TestDb::migrated(b);
+    let after = TestDb::empty(b);
+    apply_by_hand(&after, &migrations_of(b)[..=i]);
     let (tb, fb) = triggers_and_fks(&before);
     let (ta, fa) = triggers_and_fks(&after);
     assert!(ta.iter().all(|t| !t.starts_with("computed_checks.")), "a trigger on computed_checks: {ta:?}");
