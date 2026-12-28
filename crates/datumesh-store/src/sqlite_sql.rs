@@ -61,6 +61,46 @@ macro_rules! from_drive {
     };
 }
 
+/// The candidate cells: those that ever recorded a value (`cell_values`, by its key).
+macro_rules! from_value {
+    () => {
+        "cell_values h CROSS JOIN cells c"
+    };
+}
+
+/// The candidate cells: those at a set of keys, found by one of the arguments (`:k_drive`, a JSON array of `[type, sort
+/// key]`, each once).
+macro_rules! from_keys {
+    () => {
+        "json_each(:k_drive) j CROSS JOIN cell_args d INDEXED BY cell_args_key CROSS JOIN cells c"
+    };
+}
+
+macro_rules! where_value {
+    () => {
+        "h.fn_hash = :fn_hash AND h.value_type = :v_type AND h.value = :v_value AND c.cell_id = h.cell_id"
+    };
+}
+
+/// The whole key compared: the sort items of the arguments `:k_names` in name order, which are no other key's
+/// (`slices::sort_item`), among `:k_keys`.
+macro_rules! where_keys {
+    () => {
+        "d.fn_hash = :fn_hash AND d.name = :k_name AND d.type = j.value ->> 0 AND d.sort_key = j.value ->> 1
+         AND c.cell_id = d.cell_id
+         AND (SELECT group_concat(hex(datumesh_sort_item(a.type, a.value)), '' ORDER BY a.name) FROM cell_args a
+               WHERE a.cell_id = c.cell_id AND a.name IN (SELECT n.value FROM json_each(:k_names) n))
+             IN (SELECT t.value FROM json_each(:k_keys) t)"
+    };
+}
+
+/// Of the candidates' answering versions, those that state the value: compared last, so that a cell which had it is no member.
+macro_rules! states_value {
+    () => {
+        " AND r.value_type = :v_type AND r.value = :v_value"
+    };
+}
+
 macro_rules! where_all {
     () => {
         "c.fn_hash = :fn_hash"
@@ -97,13 +137,17 @@ macro_rules! slice_members {
     };
 }
 
-/// The latest withdrawal among the members of a slice as of `:asof` (0.6.0; SPEC 8.2): the
-/// candidates of `$from` and `$where` whose answering version is a withdrawal; (tx, asof) of the
-/// greatest, one row.
+/// The latest withdrawals among the members of a slice as of `:asof` (0.6.0; SPEC 8.2): the
+/// candidates of `$from` and `$where` whose answering version is a withdrawal; the latest `$tx` and the
+/// latest `$asof`, each by itself, one row (NULLs when there is none).
 macro_rules! slice_withdrawn {
-    ($from:expr, $where:expr) => {
+    ($tx:expr, $asof:expr, $from:expr, $where:expr) => {
         concat!(
-            "SELECT v.tx, r.asof FROM ",
+            "SELECT max(",
+            $tx,
+            "), max(",
+            $asof,
+            ") FROM ",
             $from,
             " CROSS JOIN versions v CROSS JOIN receipts r
              WHERE ",
@@ -114,8 +158,7 @@ macro_rules! slice_withdrawn {
                                  AND r2.hash = v2.receipt_hash AND r2.asof <= :asof
                                ORDER BY coalesce(v2.recorded, v2.tx) DESC LIMIT 1)
                AND r.hash = v.receipt_hash AND r.value_type = '' AND ",
-            slice_match!(),
-            " ORDER BY v.tx DESC, r.asof DESC LIMIT 1"
+            slice_match!()
         )
     };
 }
@@ -360,6 +403,8 @@ statements! {
     // slice_seq (G3, 0.6.5): the highest insertion seq among the versions of the candidate cells.
     SliceSeqAll = slice_seq!(from_all!(), where_all!());
     SliceSeqDrive = slice_seq!(from_drive!(), where_drive!());
+    SliceSeqValue = slice_seq!(from_value!(), where_value!());
+    SliceSeqKeys = slice_seq!(from_keys!(), where_keys!());
     // A version slice's cell: the highest seq of its versions, 0 when none.
     VersionSeqMax = "SELECT coalesce(max(seq), 0) FROM versions WHERE cell_id = ?1";
     // The members' receipt hashes as of :asof, at most :limit, in no particular order (slice_member_hashes):
@@ -367,6 +412,8 @@ statements! {
     MemberHashesAll = concat!(slice_members!("v.receipt_hash", from_all!(), where_all!()),
         " LIMIT :limit");
     MemberHashesDrive = concat!(slice_members!("v.receipt_hash", from_drive!(), where_drive!()),
+        " LIMIT :limit");
+    MemberHashesValue = concat!(slice_members!("v.receipt_hash", from_value!(), where_value!()), states_value!(),
         " LIMIT :limit");
     // The least start of max(receipt asof, recorded) over the cell's versions recorded after :recorded (A1):
     // one aggregate row, one range of versions_recorded.
@@ -510,13 +557,41 @@ statements! {
 
     // The members of a slice of cells, and their values: from every cell of the function,
     // or from a range of one argument of the typed-argument index.
-    // The latest withdrawal among a slice's members as of :asof (0.6.0; SPEC 8.2): (tx, asof).
-    SliceWithdrawnAll = slice_withdrawn!(from_all!(), where_all!());
-    SliceWithdrawnDrive = slice_withdrawn!(from_drive!(), where_drive!());
+    // The latest withdrawals among a slice's members as of :asof (0.6.0; SPEC 8.2): (tx, asof).
+    SliceWithdrawnAll = slice_withdrawn!("v.tx", "r.asof", from_all!(), where_all!());
+    SliceWithdrawnDrive = slice_withdrawn!("v.tx", "r.asof", from_drive!(), where_drive!());
+    // At keys: by recorded time, and an asof not before it (max of two is the greater here).
+    SliceWithdrawnKeys = slice_withdrawn!("coalesce(v.recorded, v.tx)", "max(r.asof, coalesce(v.recorded, v.tx))",
+        from_keys!(), where_keys!());
     SliceMembersAll = slice_members!(member_cols!(), from_all!(), where_all!());
     SliceMembersDrive = slice_members!(member_cols!(), from_drive!(), where_drive!());
+    SliceMembersValue = concat!(slice_members!(member_cols!(), from_value!(), where_value!()), states_value!());
     SliceValuesAll = slice_members!(value_cols!(), from_all!(), where_all!());
     SliceValuesDrive = slice_members!(value_cols!(), from_drive!(), where_drive!());
+    SliceValuesValue = concat!(slice_members!(value_cols!(), from_value!(), where_value!()), states_value!());
+    SliceValuesKeys = slice_members!(value_cols!(), from_keys!(), where_keys!());
+    // Every version answering at some time up to :asof of the cells that ever had a value (`slices::departed`):
+    // (cell_id, recorded, asof, whether it states the value).
+    ValueVersions = concat!(
+        "SELECT c.cell_id, coalesce(v.recorded, v.tx), r.asof, (r.value_type = :v_type AND r.value = :v_value)
+           FROM ",
+        from_value!(),
+        " CROSS JOIN versions v CROSS JOIN receipts r WHERE ",
+        where_value!(),
+        " AND c.fn_hash = :fn_hash AND c.ns = :ns AND c.fn = :fn AND c.nargs = :nargs
+            AND v.cell_id = c.cell_id AND coalesce(v.recorded, v.tx) <= :asof
+            AND r.hash = v.receipt_hash AND r.asof <= :asof AND ",
+        slice_match!()
+    );
+    // The values a cell's versions recorded, from the versions and not from cell_values.
+    CellValuesOf = "SELECT DISTINCT r.value_type, r.value FROM versions v JOIN receipts r ON r.hash = v.receipt_hash
+                     WHERE v.cell_id = ?1 AND r.value_type <> '' AND r.value_type <> 'blob'";
+    // How many cells ever had a value, at most ?4.
+    ValueCandidates = "SELECT count(*) FROM (SELECT 1 FROM cell_values
+                        WHERE fn_hash = ?1 AND value_type = ?2 AND value = ?3 LIMIT ?4)";
+    KeyedReadPut = "INSERT INTO keyed_reads (receipt_hash, entry, names) SELECT ?1, ?2, ?3
+                     WHERE NOT EXISTS (SELECT 1 FROM keyed_reads WHERE receipt_hash = ?1 AND entry = ?2)";
+    KeyedReadGet = "SELECT names FROM keyed_reads WHERE receipt_hash = ?1 AND entry = ?2";
     // A page of a slice in key order (CONTRACT-0.5.1 S2): the candidates of the function's
     // index on (fn_hash, ns, fn, sort_key); the caller appends the key range, the cursor and the
     // ORDER BY ... LIMIT.
@@ -548,6 +623,8 @@ statements! {
     // or from the slice's candidate cells, then each one's receipts by cell and asof.
     ChangedCandAll = changed_cand!(from_all!(), where_all!());
     ChangedCandDrive = changed_cand!(from_drive!(), where_drive!());
+    ChangedCandValue = changed_cand!(from_value!(), where_value!());
+    ChangedCandKeys = changed_cand!(from_keys!(), where_keys!());
     // computed_cells (0.4.2): from every cell of the function, or from a range of one argument.
     ComputedCellsAll = computed_cells!(from_all!(), where_all!());
     ComputedCellsDrive = computed_cells!(from_drive!(), where_drive!());

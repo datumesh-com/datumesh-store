@@ -4,6 +4,17 @@ All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
 ## Unreleased
 
+- **The rows by value** (SPEC 15.13; provisional; **migration 24, SQLite 20: back up first**, an earlier `migrate` refuses the database afterwards). A
+  value slice `{"cell", "value"}` is read as any other by `slice_members`, `slice_values`, `slice_member_hashes`, `slice_seq` (which moves
+  when a row comes in, leaves, is withdrawn or is recorded late, and not when it moves between two other values) and
+  `slice_changed_after`; the paged and limited reads refuse it. New: `Store::slice_departed_latest`, the latest times of what left the value; `Store::cell_values`, every value a cell's versions
+  recorded; `Store::value_candidates`, how many cells a read by value looks at. The new table `cell_values` is written by the database's
+  own trigger on the versions, so a program of an earlier release that is still running on the database writes it too.
+- **A slice at keys** (provisional): `KeySet`, `Store::slice_values_at`, `slice_seq_at`, `slice_changed_after_at` and `slice_withdrawn_latest_at` read a slice of cells only
+  at a set of keys of some of its open arguments. `Store::put_keyed_reads` and `keyed_read` (`KeyedRead`) record, for a computed
+  receipt, which of its slice entries was read so, in the new table `keyed_reads`: the entry alone does not say. The trait's default of every new method is `Error::Unsupported`.
+- **Fixed: `Store::slice_withdrawn_latest` gives the latest `tx` and the latest `asof`, each by itself**, as SPEC 8.2 asks. It gave the `asof` of the withdrawal
+  with the latest `tx`: with one withdrawal signed ahead and a later plain one, a computed receipt's `asof` came out too early.
 - **`Store::bound_functions(fn_name, asof)`** (provisional): every function hash a name was ever bound to by a binding that began at or before `asof`, closed ones included, each once, in the order they first began. An engine asks it whether a function read by that name can stop (SPEC 15.12). One statement in both stores, no migration; the trait's default walks back with `resolve_binding` and does not see past a gap.
 - **`Store::standing(lineage, asof, current)`**: the high-water of a lineage and, in the same statement, whether each of its names still resolves to the function it resolved to. In a store without a recording clock a binding is recorded at its own `tx`, so one of the past that is stored after a computation looked already seen (`name_tx`); what a name means is judged now, not when it was bound. `high_water` is unchanged; no migration.
 - **`Store::put_computed_many(items)`**, with `ComputedWrite` and `ComputedOutcome`: many computed versions with their checks in one transaction, one outcome for each (written, or a conflict that leaves the others). The trait's default loops over `put_computed_checked`.

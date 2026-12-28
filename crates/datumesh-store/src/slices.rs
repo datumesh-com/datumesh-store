@@ -6,6 +6,7 @@ use datumesh_core::lexical::{check_hex, check_input_entry, check_instant};
 use datumesh_core::{sha256_hex, ErrorCode, Slice};
 
 use crate::error::{Error, Result};
+use crate::KeySet;
 
 pub(crate) fn is_hash(s: &str) -> bool {
     check_hex(s, 64, "$").is_ok()
@@ -70,6 +71,34 @@ pub(crate) struct Pattern {
     pub(crate) ns: String,
     pub(crate) fn_name: String,
     pub(crate) args: Vec<Constraint>,
+    pub(crate) narrow: Option<Narrow>,
+}
+
+/// What a query looks at of the cells of a slice, instead of all that meet its arguments (provisional, the rows by value).
+pub(crate) enum Narrow {
+    /// The cells that ever recorded this value (`cell_values`), its type and lexical form.
+    Value { ty: String, value: String },
+    /// The cells at these keys.
+    Keys(AtKeys),
+}
+
+/// A set of keys as the queries take it.
+pub(crate) struct AtKeys {
+    /// The arguments the keys are of, sorted.
+    pub(crate) names: Vec<String>,
+    /// The (type, value) of each key, in the order of `names`.
+    pub(crate) keys: Vec<Vec<(String, String)>>,
+    /// The place in `names` of the argument with the most values: the cells are looked for by it.
+    by: usize,
+}
+
+impl AtKeys {
+    /// The argument the cells are looked for by, and its values, each once.
+    pub(crate) fn drive(&self) -> (&str, Vec<&(String, String)>) {
+        let values: std::collections::BTreeSet<&(String, String)> =
+            self.keys.iter().filter_map(|k| k.get(self.by)).collect();
+        (self.names.get(self.by).map_or("", String::as_str), values.into_iter().collect())
+    }
 }
 
 fn malformed(what: &str) -> Error {
@@ -116,8 +145,90 @@ impl Pattern {
             args.push(c);
         }
         args.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(Pattern { fn_hash: s("fn_hash")?, ns: s("ns")?, fn_name: s("fn")?, args })
+        Ok(Pattern { fn_hash: s("fn_hash")?, ns: s("ns")?, fn_name: s("fn")?, args, narrow: None })
     }
+
+    /// Of a slice of cells or of a value slice, `v` its JSON form. A query that does not know value slices takes
+    /// [`Pattern::of`], which refuses one: read as its slice of cells it would give rows of every value.
+    pub(crate) fn by_value(slice: &Slice, v: &Value) -> Result<Pattern> {
+        let Some((cells, value)) = slice.value_part() else { return Pattern::of(v) };
+        let mut p = Pattern::of(&cells.to_value())?;
+        p.narrow = Some(Narrow::Value { ty: value.ty().as_str().to_string(), value: value.lexical().to_string() });
+        Ok(p)
+    }
+
+    /// Of the cells of the slice of cells `cells` at `keys`, which are of some of its open and ranged arguments.
+    pub(crate) fn at_keys(cells: &Slice, keys: &KeySet) -> Result<Pattern> {
+        if cells.is_version_slice() || cells.value_part().is_some() {
+            return Err(Error::Unsupported("keys are of a slice of cells".into()));
+        }
+        let mut p = Pattern::of(&cells.to_value())?;
+        if let Some(n) = keys.names().iter().find(|n| !p.args.iter().any(|a| a.name == **n && a.kind != Kind::Value)) {
+            return Err(malformed(&format!("a key of the argument {n}, which is not open")));
+        }
+        let of = |k: &[datumesh_core::Scalar]| -> Vec<(String, String)> {
+            k.iter().map(|s| (s.ty().as_str().to_string(), s.lexical().to_string())).collect()
+        };
+        let tuples: Vec<Vec<(String, String)>> = keys.keys().map(of).collect();
+        let distinct = |i: usize| tuples.iter().map(|k| &k[i]).collect::<std::collections::BTreeSet<_>>().len();
+        let by = (0..keys.names().len()).max_by_key(|i| distinct(*i)).unwrap_or(0);
+        p.narrow = Some(Narrow::Keys(AtKeys { names: keys.names().to_vec(), keys: tuples, by }));
+        Ok(p)
+    }
+}
+
+/// One stored version of a cell that ever had a value: the cell, when it was recorded, its receipt's asof, and whether it
+/// states the value.
+pub(crate) struct Had {
+    pub(crate) cell_id: String,
+    pub(crate) recorded: String,
+    pub(crate) asof: String,
+    pub(crate) has: bool,
+}
+
+/// Of the cells of `versions` (all those that answer at some time up to an instant, a cell's together) whose version at that
+/// instant does not state the value, and that had it before: the latest recorded time and the latest asof of their
+/// departures, each by itself (SPEC 8.2, 15.13). A departure is the version that answered first after the last one with the
+/// value. A version answers from the later of its asof and its recording, until one recorded after it answers; so one
+/// recorded earlier that comes to its asof later never does.
+pub(crate) fn departed(mut versions: Vec<Had>) -> Option<(String, String)> {
+    for v in &mut versions {
+        // From when it answers.
+        if v.recorded > v.asof {
+            v.asof.clone_from(&v.recorded);
+        }
+    }
+    versions.sort_by(|a, b| (&a.cell_id, &a.asof, &a.recorded).cmp(&(&b.cell_id, &b.asof, &b.recorded)));
+    let mut latest: Option<(String, String)> = None;
+    let mut at = 0;
+    while at < versions.len() {
+        let end = at + versions[at..].iter().take_while(|v| v.cell_id == versions[at].cell_id).count();
+        let mut answering: Option<&Had> = None;
+        let mut left: Option<&Had> = None;
+        for (i, v) in versions[at..end].iter().enumerate() {
+            // Of several that begin at one instant, only the last recorded answers.
+            if versions[at + i + 1..end].first().is_some_and(|n| n.asof == v.asof) {
+                continue;
+            }
+            if answering.is_some_and(|a| a.recorded > v.recorded) {
+                continue;
+            }
+            if v.has {
+                left = None;
+            } else if answering.is_some_and(|a| a.has) {
+                left = Some(v);
+            }
+            answering = Some(v);
+        }
+        if let Some(v) = left {
+            latest = Some(match latest {
+                None => (v.recorded.clone(), v.asof.clone()),
+                Some((tx, asof)) => (tx.max(v.recorded.clone()), asof.max(v.asof.clone())),
+            });
+        }
+        at = end;
+    }
+    latest
 }
 
 /// Whether a type's values are compared as decimals: a number and an integer (core 0.4.0), in

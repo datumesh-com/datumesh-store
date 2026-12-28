@@ -33,13 +33,15 @@ open_xids AS (
 SELECT min(xid), max(xid) FROM open_xids
 "#;
 use crate::pool::{Conn, Pool, PoolOptions, Pooled};
-use crate::slices::{check_entry, cmp_keys, is_hash, is_instant, version_slice, Constraint, Kind, Pattern};
+use crate::slices::{
+    check_entry, cmp_keys, departed, is_hash, is_instant, version_slice, AtKeys, Constraint, Had, Kind, Narrow, Pattern,
+};
 use crate::sql::Q;
 use crate::{
     later_than, not_canonical_class, parse_receipt, stored_value, unbound, Binding, CatalogEntry, CatalogEntryExt,
     CatalogKind, CellWrite, ClassBinding, Dictionary, DictionaryValue, EmbedRef, Embedding, FacetedEntry, FunctionTest,
-    Hit, KeyValue, MemberSet, Namespace, Parsed, PendingEmbedding, SliceMember, SliceValue, Store, Summary,
-    SummaryEntry, TestSummary, Version, FIND_MISSES_CAP,
+    Hit, KeySet, KeyValue, KeyedRead, MemberSet, Namespace, Parsed, PendingEmbedding, SliceMember, SliceValue, Store,
+    Summary, SummaryEntry, TestSummary, Version, FIND_MISSES_CAP,
 };
 use crate::{ListedHost, Listing, ListingWrite};
 use datumesh_core::lexical::{check_dns_name, check_function_name, check_hex, check_instant};
@@ -1167,7 +1169,7 @@ impl Store for PgStore {
             return Ok(crate::hashes_limited(self.slice_members(slice, asof)?, limit));
         }
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let pattern = Pattern::of(&v)?;
+        let pattern = Pattern::by_value(slice, &v)?;
         self.run("slice_member_hashes", |c| pattern.member_hashes(c, asof, limit))
     }
 
@@ -1204,7 +1206,7 @@ impl Store for PgStore {
             return Ok(crate::hashes_limited(self.slice_members(slice, asof)?, limit));
         }
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let pattern = Pattern::of(&v)?;
+        let pattern = Pattern::by_value(slice, &v)?;
         let ms = timeout.as_millis().max(1);
         self.run("slice_member_hashes_within", |c| {
             // One transaction, its statement timeout set for it alone (SET LOCAL), then the listing.
@@ -1254,7 +1256,7 @@ impl Store for PgStore {
                 c.client.query_one(&st, &[&cell_id]).db()?.try_get(0).db()
             });
         }
-        let pattern = Pattern::of(&v)?;
+        let pattern = Pattern::by_value(slice, &v)?;
         self.run("slice_seq", |c| pattern.seq(c))
     }
 
@@ -1758,7 +1760,7 @@ impl Store for PgStore {
         if let Some((cell_id, from, to)) = version_slice(slice, &v)? {
             return self.versions_between(&cell_id, &from, &to, asof);
         }
-        let pattern = Pattern::of(&v)?;
+        let pattern = Pattern::by_value(slice, &v)?;
         self.run("slice_members", |c| pattern.members(c, asof))
     }
 
@@ -1784,7 +1786,7 @@ impl Store for PgStore {
                 rows.iter().map(|r| value_row(r, &cell_id)).collect()
             });
         }
-        let pattern = Pattern::of(&v)?;
+        let pattern = Pattern::by_value(slice, &v)?;
         self.run("slice_values", |c| pattern.values(c, asof))
     }
 
@@ -1802,6 +1804,101 @@ impl Store for PgStore {
         self.run("slice_withdrawn_latest", |c| pattern.withdrawn_latest(c, asof))
     }
 
+    fn slice_departed_latest(&self, value_slice: &Slice, asof: &str) -> Result<Option<(String, String)>> {
+        check_instant(asof, "asof")?;
+        if value_slice.value_part().is_none() {
+            return Err(not_by_value());
+        }
+        let pattern = Pattern::by_value(value_slice, &value_slice.to_value())?;
+        self.run("slice_departed_latest", |c| {
+            let rows = pattern.narrowed(c, asof, Q::ValueVersions)?;
+            let had = |r: &postgres::Row| -> Result<Had> {
+                Ok(Had {
+                    cell_id: r.try_get(0).db()?,
+                    recorded: r.try_get(1).db()?,
+                    asof: r.try_get(2).db()?,
+                    has: r.try_get(3).db()?,
+                })
+            };
+            Ok(departed(rows.iter().map(had).collect::<Result<Vec<Had>>>()?))
+        })
+    }
+
+    fn cell_values(&self, cell_id: &str) -> Result<Vec<Scalar>> {
+        check_hex(cell_id, 64, "cell_id")?;
+        self.run("cell_values", |c| {
+            let st = c.stmt(Q::CellValuesOf)?;
+            let mut out = Vec::new();
+            for r in c.client.query(&st, &[&cell_id]).db()? {
+                let (ty, value): (String, String) = (r.try_get(0).db()?, r.try_get(1).db()?);
+                out.push(Scalar::from_lexical(Type::from_name(&ty).ok_or_else(|| bad("type"))?, &value)?);
+            }
+            out.sort();
+            Ok(out)
+        })
+    }
+
+    fn value_candidates(&self, value_slice: &Slice, limit: usize) -> Result<usize> {
+        let Some((cells, value)) = value_slice.value_part() else { return Err(not_by_value()) };
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let n: i64 = self.run("value_candidates", |c| {
+            let st = c.stmt(Q::ValueCandidates)?;
+            let (ty, text) = (value.ty().as_str(), value.lexical());
+            c.client.query_one(&st, &[&cells.fn_hash(), &ty, &text, &limit]).db()?.try_get(0).db()
+        })?;
+        Ok(usize::try_from(n).unwrap_or(0))
+    }
+
+    fn slice_values_at(&self, cells: &Slice, keys: &KeySet, asof: &str) -> Result<Vec<SliceValue>> {
+        check_instant(asof, "asof")?;
+        let pattern = Pattern::at_keys(cells, keys)?;
+        self.run("slice_values_at", |c| pattern.values(c, asof))
+    }
+
+    fn slice_seq_at(&self, cells: &Slice, keys: &KeySet) -> Result<i64> {
+        let pattern = Pattern::at_keys(cells, keys)?;
+        self.run("slice_seq_at", |c| pattern.seq(c))
+    }
+
+    fn slice_changed_after_at(&self, cells: &Slice, keys: &KeySet, asof: &str) -> Result<bool> {
+        check_instant(asof, "asof")?;
+        let pattern = Pattern::at_keys(cells, keys)?;
+        self.run("slice_changed_after_at", |c| pattern.changed_after(c, asof))
+    }
+
+    fn slice_withdrawn_latest_at(&self, cells: &Slice, keys: &KeySet, asof: &str) -> Result<Option<(String, String)>> {
+        check_instant(asof, "asof")?;
+        let pattern = Pattern::at_keys(cells, keys)?;
+        self.run("slice_withdrawn_latest_at", |c| pattern.withdrawn_latest(c, asof))
+    }
+
+    fn put_keyed_reads(&self, reads: &[KeyedRead]) -> Result<()> {
+        reads.iter().try_for_each(KeyedRead::check)?;
+        if reads.is_empty() {
+            return Ok(());
+        }
+        let receipts: Vec<&str> = reads.iter().map(|r| r.receipt_hash.as_str()).collect();
+        let entries: Vec<&str> = reads.iter().map(|r| r.entry.as_str()).collect();
+        let names: Vec<String> = reads.iter().map(|r| crate::licences_text(&r.names)).collect();
+        self.run("put_keyed_reads", |c| {
+            let st = c.stmt(Q::KeyedReadsPut)?;
+            c.client.execute(&st, &[&receipts, &entries, &names]).db()?;
+            Ok(())
+        })
+    }
+
+    fn keyed_read(&self, receipt_hash: &str, entry: &str) -> Result<Option<Vec<String>>> {
+        check_hex(receipt_hash, 64, "receipt_hash")?;
+        crate::check_member_entry(entry)?;
+        self.run("keyed_read", |c| {
+            let st = c.stmt(Q::KeyedReadGet)?;
+            match c.client.query_opt(&st, &[&receipt_hash, &entry]).db()? {
+                Some(row) => Ok(Some(crate::licences_of(&row.try_get::<_, String>(0).db()?)?)),
+                None => Ok(None),
+            }
+        })
+    }
+
     fn slice_changed_after(&self, slice: &Slice, asof: &str) -> Result<bool> {
         check_instant(asof, "asof")?;
         let v = slice.to_value();
@@ -1811,7 +1908,7 @@ impl Store for PgStore {
                 c.client.query_one(&st, &[&cell_id, &from, &to, &asof]).db()?.try_get(0).db()
             });
         }
-        let pattern = Pattern::of(&v)?;
+        let pattern = Pattern::by_value(slice, &v)?;
         self.run("slice_changed_after", |c| pattern.changed_after(c, asof))
     }
 
@@ -3548,8 +3645,8 @@ impl Pattern {
     /// The highest insertion seq among the versions of the slice's cells (0 when none), one
     /// statement: the candidates' (cell_id, seq) probes (G3).
     fn seq(&self, c: &mut Conn) -> Result<i64> {
-        let (drive, _) = self.drive(c, false)?;
-        let rows = self.query(c, "", [Q::SliceSeqAll, Q::SliceSeqText, Q::SliceSeqNum], drive)?;
+        let qs = [Q::SliceSeqAll, Q::SliceSeqText, Q::SliceSeqNum, Q::SliceSeqValue, Q::SliceSeqKeys];
+        let rows = self.fetch(c, "", &qs)?;
         match rows.first() {
             Some(r) => r.try_get(0).db(),
             None => Ok(0),
@@ -3558,14 +3655,14 @@ impl Pattern {
 
     /// The members as of `asof`, in key order.
     fn members(&self, c: &mut Conn, asof: &str) -> Result<Vec<SliceMember>> {
-        let qs = [Q::SliceMembersAll, Q::SliceMembersText, Q::SliceMembersNum];
-        self.rows(c, asof, qs, 5, member_row, |m| &m.version.cell_id)
+        let qs = [Q::SliceMembersAll, Q::SliceMembersText, Q::SliceMembersNum, Q::SliceMembersValue];
+        self.rows(c, asof, &qs, 5, member_row, |m| &m.version.cell_id)
     }
 
     /// The members' values as of `asof`, in key order.
     fn values(&self, c: &mut Conn, asof: &str) -> Result<Vec<SliceValue>> {
-        let qs = [Q::SliceValuesAll, Q::SliceValuesText, Q::SliceValuesNum];
-        self.rows(c, asof, qs, 11, value_row, |m| &m.version.cell_id)
+        let qs = [Q::SliceValuesAll, Q::SliceValuesText, Q::SliceValuesNum, Q::SliceValuesValue, Q::SliceValuesKeys];
+        self.rows(c, asof, &qs, 11, value_row, |m| &m.version.cell_id)
     }
 
     /// The members' values as of `asof`, in key order, at most `limit`: the statement of
@@ -3808,13 +3905,15 @@ impl Pattern {
     /// The members' receipt hashes as of `asof`, at most `limit`, in no particular order (one statement; see
     /// MemberHashesAll). The statement's parameters are those of computed_cells.
     fn member_hashes(&self, c: &mut Conn, asof: &str, limit: i64) -> Result<Vec<String>> {
-        let (drive, _) = self.drive(c, false)?;
+        let drive = if self.narrow.is_some() { None } else { self.drive(c, false)?.0 };
         let [names, kinds, types, los, his] = self.columns();
         let keys: Vec<String> = self.args.iter().filter(|a| a.kind != Kind::Value).map(|a| a.name.clone()).collect();
         let nargs = i32::try_from(self.args.len()).unwrap_or(i32::MAX);
-        let (q, d_name, d_ty, d_lo, d_hi) = match drive {
-            None => (Q::MemberHashesAll, "", "", "", ""),
-            Some(a) => {
+        let (q, d_name, d_ty, d_lo, d_hi) = match (&self.narrow, drive) {
+            (Some(Narrow::Value { ty, value }), _) => (Q::MemberHashesValue, ty.as_str(), value.as_str(), "", ""),
+            (Some(Narrow::Keys(_)), _) => return Err(not_taken()),
+            (None, None) => (Q::MemberHashesAll, "", "", "", ""),
+            (None, Some(a)) => {
                 let q = if crate::slices::is_numeric(&a.ty) { Q::MemberHashesNum } else { Q::MemberHashesText };
                 (q, a.name.as_str(), a.ty.as_str(), a.lo.as_str(), a.hi.as_str())
             }
@@ -3862,8 +3961,16 @@ impl Pattern {
     /// Whether a matching cell has a stored version answering from after `asof`: from
     /// whichever side is smaller (both probed, up to 10,001), the function's receipts with an
     /// asof after `asof` (then each one's cell checked against the slice), or the slice's
-    /// candidate cells (then each one's receipts by cell and asof).
+    /// candidate cells (then each one's receipts by cell and asof). The cells of a value or at keys are looked at themselves.
     fn changed_after(&self, c: &mut Conn, asof: &str) -> Result<bool> {
+        let narrowed = match &self.narrow {
+            None => None,
+            Some(Narrow::Value { .. }) => Some(Q::ChangedCandValue),
+            Some(Narrow::Keys(_)) => Some(Q::ChangedCandKeys),
+        };
+        if let Some(q) = narrowed {
+            return Ok(!self.narrowed(c, asof, q)?.is_empty());
+        }
         let (drive, candidates) = self.drive(c, true)?;
         let st = c.stmt(Q::ProbeRecent)?;
         let recent: i64 = c.client.query_one(&st, &[&self.fn_hash, &asof]).db()?.try_get(0).db()?;
@@ -3879,16 +3986,73 @@ impl Pattern {
         }
     }
 
-    /// The latest withdrawal among the members as of `asof`: the (tx, asof) of the greatest,
+    /// The latest withdrawals among the members as of `asof`: the latest tx and the latest asof, each by itself,
     /// one indexed query (0.6.0; SPEC 8.2).
     fn withdrawn_latest(&self, c: &mut Conn, asof: &str) -> Result<Option<(String, String)>> {
-        let (drive, _) = self.drive(c, false)?;
-        let qs = [Q::SliceWithdrawnAll, Q::SliceWithdrawnText, Q::SliceWithdrawnNum];
-        let rows = self.query(c, asof, qs, drive)?;
-        match rows.first() {
-            Some(r) => Ok(Some((r.try_get(0).db()?, r.try_get(1).db()?))),
-            None => Ok(None),
+        let rows = match &self.narrow {
+            Some(Narrow::Keys(_)) => self.narrowed(c, asof, Q::SliceWithdrawnKeys)?,
+            _ => self.fetch(c, asof, &[Q::SliceWithdrawnAll, Q::SliceWithdrawnText, Q::SliceWithdrawnNum])?,
+        };
+        // One row, its columns null when no cell is withdrawn.
+        let Some(r) = rows.first() else { return Ok(None) };
+        let (tx, asof): (Option<String>, Option<String>) = (r.try_get(0).db()?, r.try_get(1).db()?);
+        Ok(tx.zip(asof))
+    }
+
+    /// The rows of the statement of `qs` for this pattern: over all cells, driven by a text range or a number range, by
+    /// value, or at keys.
+    fn fetch(&self, c: &mut Conn, asof: &str, qs: &[Q]) -> Result<Vec<postgres::Row>> {
+        let at = match &self.narrow {
+            None => {
+                let (drive, _) = self.drive(c, false)?;
+                return self.query(c, asof, [qs[0], qs[1], qs[2]], drive);
+            }
+            Some(Narrow::Value { .. }) => 3,
+            Some(Narrow::Keys(_)) => 4,
+        };
+        let q = qs.get(at).ok_or_else(not_taken)?;
+        self.narrowed(c, asof, *q)
+    }
+
+    /// Runs the statement `q` with the slice's parameters and what narrows its cells: a value, or keys.
+    fn narrowed(&self, c: &mut Conn, asof: &str, q: Q) -> Result<Vec<postgres::Row>> {
+        let [names, kinds, types, los, his] = self.columns();
+        let keys: Vec<String> = self.args.iter().filter(|a| a.kind != Kind::Value).map(|a| a.name.clone()).collect();
+        let nargs = i32::try_from(self.args.len()).unwrap_or(i32::MAX);
+        let at = match &self.narrow {
+            Some(Narrow::Keys(at)) => Some(at),
+            _ => None,
+        };
+        let (d_name, values) = at.map(AtKeys::drive).unwrap_or_default();
+        let d_types: Vec<&str> = values.iter().map(|d| d.0.as_str()).collect();
+        let d_values: Vec<&str> = values.iter().map(|d| d.1.as_str()).collect();
+        // The whole keys as `with_keys!` makes a cell's: length and text of each type and value.
+        let part = |x: &str| format!("{}:{x}", x.chars().count());
+        let whole: Vec<String> = at
+            .iter()
+            .flat_map(|at| &at.keys)
+            .map(|k| k.iter().map(|(ty, v)| part(ty) + &part(v)).collect::<String>())
+            .collect();
+        let mut params: Vec<&(dyn postgres::types::ToSql + Sync)> =
+            vec![&self.fn_hash, &self.ns, &self.fn_name, &nargs, &asof, &names, &kinds, &types, &los, &his, &keys];
+        match &self.narrow {
+            None => return Err(not_taken()),
+            Some(Narrow::Value { ty, value }) => {
+                params.push(ty);
+                params.push(value);
+                params.push(&"");
+                params.push(&"");
+            }
+            Some(Narrow::Keys(at)) => {
+                params.push(&d_name);
+                params.push(&d_types);
+                params.push(&d_values);
+                params.push(&at.names);
+                params.push(&whole);
+            }
         }
+        let st = c.stmt(q)?;
+        c.client.query(&st, &params).db()
     }
 
     /// The bound or ranged argument holding the fewest cells (probed, up to 10,001, when
@@ -3963,19 +4127,18 @@ impl Pattern {
             .db()
     }
 
-    /// The rows of one of the member queries `qs` (all cells, a text range, a number range),
+    /// The rows of one of the member queries `qs` (see [`Pattern::fetch`]),
     /// each made into a `T` (the cell id in column `at`, the key after it), in key order.
     fn rows<T>(
         &self,
         c: &mut Conn,
         asof: &str,
-        qs: [Q; 3],
+        qs: &[Q],
         at: usize,
         make: impl Fn(&postgres::Row, &str) -> Result<T>,
         cell_of: impl Fn(&T) -> &String,
     ) -> Result<Vec<T>> {
-        let (drive, _) = self.drive(c, false)?;
-        let rows = self.query(c, asof, qs, drive)?;
+        let rows = self.fetch(c, asof, qs)?;
         let mut out: Vec<(Vec<String>, T)> = Vec::with_capacity(rows.len());
         for r in &rows {
             let cell_id: String = r.try_get(at).db()?;
@@ -3985,6 +4148,21 @@ impl Pattern {
         out.sort_by(|(a, ma), (b, mb)| cmp_keys(a, b).then_with(|| cell_of(ma).cmp(cell_of(mb))));
         Ok(out.into_iter().map(|(_, m)| m).collect())
     }
+}
+
+/// A stored value that does not parse back (a corrupt row).
+fn bad(what: &str) -> Error {
+    Error::Invalid(datumesh_core::Error::new(ErrorCode::CanonType, "$", format!("a stored {what}")))
+}
+
+/// The refusal of a slice that is not a value slice where one is asked for.
+fn not_by_value() -> Error {
+    Error::Unsupported("the slice is not a value slice".into())
+}
+
+/// The refusal of a value slice or of keys by a query that has no statement for them.
+fn not_taken() -> Error {
+    Error::Unsupported("this read does not take a value slice or keys".into())
 }
 
 /// Whether a word can be matched by the SQL prefilter exactly: JSON text escapes `"` and `\`

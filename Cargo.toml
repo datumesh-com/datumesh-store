@@ -26,3 +26,7 @@ webpki-roots = "1.0.10"
 # generator sign many receipts.
 [profile.dev.package."*"]
 opt-level = 3
+
+# CI on this branch only, never in a release: core of the branch.
+[patch.crates-io]
+datumesh-core = { git = "https://github.com/datumesh-com/datumesh-core", rev = "eb69bc2a8210b22631fb85229c9b2c733c11479b" }

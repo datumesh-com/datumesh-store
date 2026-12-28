@@ -410,6 +410,25 @@ pub fn datumesh_store::HighWater::default() -> Self
 impl core::fmt::Debug for datumesh_store::HighWater
 pub fn datumesh_store::HighWater::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for datumesh_store::HighWater
+pub struct datumesh_store::KeySet
+impl datumesh_store::KeySet
+pub fn datumesh_store::KeySet::contains(&self, &datumesh_core::model::Args) -> bool
+pub fn datumesh_store::KeySet::is_empty(&self) -> bool
+pub fn datumesh_store::KeySet::key_of(&self, &datumesh_core::model::Args) -> core::option::Option<alloc::vec::Vec<datumesh_core::model::Scalar>>
+pub fn datumesh_store::KeySet::keys(&self) -> impl core::iter::traits::iterator::Iterator<Item = &[datumesh_core::model::Scalar]>
+pub fn datumesh_store::KeySet::len(&self) -> usize
+pub fn datumesh_store::KeySet::names(&self) -> &[alloc::string::String]
+pub fn datumesh_store::KeySet::new<N: core::convert::Into<alloc::string::String>>(impl core::iter::traits::collect::IntoIterator<Item = N>, impl core::iter::traits::collect::IntoIterator<Item = alloc::vec::Vec<datumesh_core::model::Scalar>>) -> datumesh_store::Result<datumesh_store::KeySet>
+impl core::clone::Clone for datumesh_store::KeySet
+pub fn datumesh_store::KeySet::clone(&self) -> Self
+impl core::cmp::Eq for datumesh_store::KeySet
+impl core::cmp::PartialEq for datumesh_store::KeySet
+pub fn datumesh_store::KeySet::eq(&self, &Self) -> bool
+impl core::fmt::Debug for datumesh_store::KeySet
+pub fn datumesh_store::KeySet::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for datumesh_store::KeySet
+pub fn datumesh_store::KeySet::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for datumesh_store::KeySet
 pub struct datumesh_store::KeyValue
 pub datumesh_store::KeyValue::aliases: alloc::vec::Vec<alloc::string::String>
 pub datumesh_store::KeyValue::label: alloc::string::String
@@ -422,6 +441,22 @@ pub fn datumesh_store::KeyValue::eq(&self, &Self) -> bool
 impl core::fmt::Debug for datumesh_store::KeyValue
 pub fn datumesh_store::KeyValue::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for datumesh_store::KeyValue
+#[non_exhaustive] pub struct datumesh_store::KeyedRead
+pub datumesh_store::KeyedRead::entry: alloc::string::String
+pub datumesh_store::KeyedRead::names: alloc::vec::Vec<alloc::string::String>
+pub datumesh_store::KeyedRead::receipt_hash: alloc::string::String
+impl datumesh_store::KeyedRead
+pub fn datumesh_store::KeyedRead::new(&str, &str, &[alloc::string::String]) -> datumesh_store::KeyedRead
+impl core::clone::Clone for datumesh_store::KeyedRead
+pub fn datumesh_store::KeyedRead::clone(&self) -> Self
+impl core::cmp::Eq for datumesh_store::KeyedRead
+impl core::cmp::PartialEq for datumesh_store::KeyedRead
+pub fn datumesh_store::KeyedRead::eq(&self, &Self) -> bool
+impl core::fmt::Debug for datumesh_store::KeyedRead
+pub fn datumesh_store::KeyedRead::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for datumesh_store::KeyedRead
+pub fn datumesh_store::KeyedRead::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for datumesh_store::KeyedRead
 pub struct datumesh_store::Lineage
 pub datumesh_store::Lineage::fns: alloc::vec::Vec<alloc::string::String>
 pub datumesh_store::Lineage::hosts: alloc::vec::Vec<alloc::string::String>
@@ -545,6 +580,7 @@ pub fn datumesh_store::PgStore::catalog_entry_ext(&self, datumesh_store::Catalog
 pub fn datumesh_store::PgStore::catalog_summary(&self) -> datumesh_store::Result<datumesh_store::Summary>
 pub fn datumesh_store::PgStore::cell_count(&self, &str, &str, &str) -> datumesh_store::Result<u64>
 pub fn datumesh_store::PgStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn datumesh_store::PgStore::cell_values(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_core::model::Scalar>>
 pub fn datumesh_store::PgStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::PgStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
 pub fn datumesh_store::PgStore::class_bindings_from(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String, core::option::Option<alloc::string::String>)>>
@@ -576,6 +612,7 @@ pub fn datumesh_store::PgStore::high_water(&self, &datumesh_store::Lineage, core
 pub fn datumesh_store::PgStore::inputs(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::key_is_open(&self, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::key_value_count(&self, &str, &str) -> datumesh_store::Result<u64>
+pub fn datumesh_store::PgStore::keyed_read(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<alloc::string::String>>>
 pub fn datumesh_store::PgStore::later_bound(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::string::String>>
 pub fn datumesh_store::PgStore::latest(&self, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
 pub fn datumesh_store::PgStore::latest_many(&self, &[&str]) -> datumesh_store::Result<alloc::vec::Vec<core::option::Option<datumesh_store::Version>>>
@@ -606,6 +643,7 @@ pub fn datumesh_store::PgStore::put_descriptor(&self, &[u8]) -> datumesh_store::
 pub fn datumesh_store::PgStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::PgStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_function_test(&self, &datumesh_store::FunctionTest) -> datumesh_store::Result<bool>
+pub fn datumesh_store::PgStore::put_keyed_reads(&self, &[datumesh_store::KeyedRead]) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_listed_host(&self, &datumesh_store::ListedHost) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::put_listing(&self, &datumesh_store::Listing) -> datumesh_store::Result<datumesh_store::ListingWrite>
 pub fn datumesh_store::PgStore::put_manifest(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
@@ -631,7 +669,9 @@ pub fn datumesh_store::PgStore::seq_taken(&self) -> datumesh_store::Result<core:
 pub fn datumesh_store::PgStore::set_function_branches(&self, &str, u32, u32) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::set_listing_unreached(&self, &str, core::option::Option<&str>) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::slice_changed_after(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<bool>
+pub fn datumesh_store::PgStore::slice_changed_after_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::slice_definition(&self, &str) -> datumesh_store::Result<core::option::Option<datumesh_core::slice::Slice>>
+pub fn datumesh_store::PgStore::slice_departed_latest(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::PgStore::slice_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::slice_entries(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::slice_member_hashes(&self, &datumesh_core::slice::Slice, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
@@ -639,10 +679,13 @@ pub fn datumesh_store::PgStore::slice_member_hashes_within(&self, &datumesh_core
 pub fn datumesh_store::PgStore::slice_members(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceMember>>
 pub fn datumesh_store::PgStore::slice_page(&self, &datumesh_core::slice::Slice, &str, core::option::Option<&[u8]>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::PgStore::slice_seq(&self, &datumesh_core::slice::Slice) -> datumesh_store::Result<i64>
+pub fn datumesh_store::PgStore::slice_seq_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet) -> datumesh_store::Result<i64>
 pub fn datumesh_store::PgStore::slice_values(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
+pub fn datumesh_store::PgStore::slice_values_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::PgStore::slice_values_limit(&self, &datumesh_core::slice::Slice, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::PgStore::slice_values_page(&self, &datumesh_core::slice::Slice, &str, core::option::Option<&str>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::PgStore::slice_withdrawn_latest(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
+pub fn datumesh_store::PgStore::slice_withdrawn_latest_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::PgStore::standing(&self, &datumesh_store::Lineage, &str, bool) -> datumesh_store::Result<(datumesh_store::HighWater, bool)>
 pub fn datumesh_store::PgStore::stored_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
 pub fn datumesh_store::PgStore::stored_asof_with_receipt(&self, &str, &str) -> datumesh_store::Result<core::option::Option<(datumesh_store::Version, alloc::borrow::Cow<'_, [u8]>)>>
@@ -653,6 +696,7 @@ pub fn datumesh_store::PgStore::unnamed_function_tests(&self, usize) -> datumesh
 pub fn datumesh_store::PgStore::upsert_catalog(&self, &[datumesh_store::CatalogEntry]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
 pub fn datumesh_store::PgStore::upsert_catalog_ext(&self, &[datumesh_store::CatalogEntryExt]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
 pub fn datumesh_store::PgStore::upsert_key_values(&self, &str, &str, &[datumesh_store::KeyValue]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
+pub fn datumesh_store::PgStore::value_candidates(&self, &datumesh_core::slice::Slice, usize) -> datumesh_store::Result<usize>
 pub fn datumesh_store::PgStore::vector_available(&self) -> bool
 pub fn datumesh_store::PgStore::vector_find(&self, &str, &[f32], usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Hit>>
 pub fn datumesh_store::PgStore::version_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
@@ -756,6 +800,7 @@ pub fn datumesh_store::SqliteStore::catalog_entry_ext(&self, datumesh_store::Cat
 pub fn datumesh_store::SqliteStore::catalog_summary(&self) -> datumesh_store::Result<datumesh_store::Summary>
 pub fn datumesh_store::SqliteStore::cell_count(&self, &str, &str, &str) -> datumesh_store::Result<u64>
 pub fn datumesh_store::SqliteStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn datumesh_store::SqliteStore::cell_values(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_core::model::Scalar>>
 pub fn datumesh_store::SqliteStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::SqliteStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
 pub fn datumesh_store::SqliteStore::class_bindings_from(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String, core::option::Option<alloc::string::String>)>>
@@ -787,6 +832,7 @@ pub fn datumesh_store::SqliteStore::high_water(&self, &datumesh_store::Lineage, 
 pub fn datumesh_store::SqliteStore::inputs(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::key_is_open(&self, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::key_value_count(&self, &str, &str) -> datumesh_store::Result<u64>
+pub fn datumesh_store::SqliteStore::keyed_read(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<alloc::string::String>>>
 pub fn datumesh_store::SqliteStore::later_bound(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::latest(&self, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
 pub fn datumesh_store::SqliteStore::latest_many(&self, &[&str]) -> datumesh_store::Result<alloc::vec::Vec<core::option::Option<datumesh_store::Version>>>
@@ -817,6 +863,7 @@ pub fn datumesh_store::SqliteStore::put_descriptor(&self, &[u8]) -> datumesh_sto
 pub fn datumesh_store::SqliteStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::SqliteStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_function_test(&self, &datumesh_store::FunctionTest) -> datumesh_store::Result<bool>
+pub fn datumesh_store::SqliteStore::put_keyed_reads(&self, &[datumesh_store::KeyedRead]) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_listed_host(&self, &datumesh_store::ListedHost) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::put_listing(&self, &datumesh_store::Listing) -> datumesh_store::Result<datumesh_store::ListingWrite>
 pub fn datumesh_store::SqliteStore::put_manifest(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
@@ -842,7 +889,9 @@ pub fn datumesh_store::SqliteStore::seq_taken(&self) -> datumesh_store::Result<c
 pub fn datumesh_store::SqliteStore::set_function_branches(&self, &str, u32, u32) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::set_listing_unreached(&self, &str, core::option::Option<&str>) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::slice_changed_after(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<bool>
+pub fn datumesh_store::SqliteStore::slice_changed_after_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::slice_definition(&self, &str) -> datumesh_store::Result<core::option::Option<datumesh_core::slice::Slice>>
+pub fn datumesh_store::SqliteStore::slice_departed_latest(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::SqliteStore::slice_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::slice_entries(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::slice_member_hashes(&self, &datumesh_core::slice::Slice, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
@@ -850,10 +899,13 @@ pub fn datumesh_store::SqliteStore::slice_member_hashes_within(&self, &datumesh_
 pub fn datumesh_store::SqliteStore::slice_members(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceMember>>
 pub fn datumesh_store::SqliteStore::slice_page(&self, &datumesh_core::slice::Slice, &str, core::option::Option<&[u8]>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::SqliteStore::slice_seq(&self, &datumesh_core::slice::Slice) -> datumesh_store::Result<i64>
+pub fn datumesh_store::SqliteStore::slice_seq_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet) -> datumesh_store::Result<i64>
 pub fn datumesh_store::SqliteStore::slice_values(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
+pub fn datumesh_store::SqliteStore::slice_values_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::SqliteStore::slice_values_limit(&self, &datumesh_core::slice::Slice, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::SqliteStore::slice_values_page(&self, &datumesh_core::slice::Slice, &str, core::option::Option<&str>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::SqliteStore::slice_withdrawn_latest(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
+pub fn datumesh_store::SqliteStore::slice_withdrawn_latest_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::SqliteStore::standing(&self, &datumesh_store::Lineage, &str, bool) -> datumesh_store::Result<(datumesh_store::HighWater, bool)>
 pub fn datumesh_store::SqliteStore::stored_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
 pub fn datumesh_store::SqliteStore::stored_asof_with_receipt(&self, &str, &str) -> datumesh_store::Result<core::option::Option<(datumesh_store::Version, alloc::borrow::Cow<'_, [u8]>)>>
@@ -864,6 +916,7 @@ pub fn datumesh_store::SqliteStore::unnamed_function_tests(&self, usize) -> datu
 pub fn datumesh_store::SqliteStore::upsert_catalog(&self, &[datumesh_store::CatalogEntry]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
 pub fn datumesh_store::SqliteStore::upsert_catalog_ext(&self, &[datumesh_store::CatalogEntryExt]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
 pub fn datumesh_store::SqliteStore::upsert_key_values(&self, &str, &str, &[datumesh_store::KeyValue]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
+pub fn datumesh_store::SqliteStore::value_candidates(&self, &datumesh_core::slice::Slice, usize) -> datumesh_store::Result<usize>
 pub fn datumesh_store::SqliteStore::vector_available(&self) -> bool
 pub fn datumesh_store::SqliteStore::vector_find(&self, &str, &[f32], usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Hit>>
 pub fn datumesh_store::SqliteStore::version_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
@@ -967,6 +1020,7 @@ pub fn datumesh_store::Store::catalog_entry_ext(&self, datumesh_store::CatalogKi
 pub fn datumesh_store::Store::catalog_summary(&self) -> datumesh_store::Result<datumesh_store::Summary>
 pub fn datumesh_store::Store::cell_count(&self, &str, &str, &str) -> datumesh_store::Result<u64>
 pub fn datumesh_store::Store::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn datumesh_store::Store::cell_values(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_core::model::Scalar>>
 pub fn datumesh_store::Store::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::Store::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
 pub fn datumesh_store::Store::class_bindings_from(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String, core::option::Option<alloc::string::String>)>>
@@ -998,6 +1052,7 @@ pub fn datumesh_store::Store::high_water(&self, &datumesh_store::Lineage, core::
 pub fn datumesh_store::Store::inputs(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::Store::key_is_open(&self, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::Store::key_value_count(&self, &str, &str) -> datumesh_store::Result<u64>
+pub fn datumesh_store::Store::keyed_read(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<alloc::string::String>>>
 pub fn datumesh_store::Store::later_bound(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::string::String>>
 pub fn datumesh_store::Store::latest(&self, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
 pub fn datumesh_store::Store::latest_many(&self, &[&str]) -> datumesh_store::Result<alloc::vec::Vec<core::option::Option<datumesh_store::Version>>>
@@ -1028,6 +1083,7 @@ pub fn datumesh_store::Store::put_descriptor(&self, &[u8]) -> datumesh_store::Re
 pub fn datumesh_store::Store::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::Store::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::put_function_test(&self, &datumesh_store::FunctionTest) -> datumesh_store::Result<bool>
+pub fn datumesh_store::Store::put_keyed_reads(&self, &[datumesh_store::KeyedRead]) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::put_listed_host(&self, &datumesh_store::ListedHost) -> datumesh_store::Result<bool>
 pub fn datumesh_store::Store::put_listing(&self, &datumesh_store::Listing) -> datumesh_store::Result<datumesh_store::ListingWrite>
 pub fn datumesh_store::Store::put_manifest(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
@@ -1053,7 +1109,9 @@ pub fn datumesh_store::Store::seq_taken(&self) -> datumesh_store::Result<core::o
 pub fn datumesh_store::Store::set_function_branches(&self, &str, u32, u32) -> datumesh_store::Result<()>
 pub fn datumesh_store::Store::set_listing_unreached(&self, &str, core::option::Option<&str>) -> datumesh_store::Result<bool>
 pub fn datumesh_store::Store::slice_changed_after(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<bool>
+pub fn datumesh_store::Store::slice_changed_after_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::Store::slice_definition(&self, &str) -> datumesh_store::Result<core::option::Option<datumesh_core::slice::Slice>>
+pub fn datumesh_store::Store::slice_departed_latest(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::Store::slice_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::Store::slice_entries(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::Store::slice_member_hashes(&self, &datumesh_core::slice::Slice, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
@@ -1061,10 +1119,13 @@ pub fn datumesh_store::Store::slice_member_hashes_within(&self, &datumesh_core::
 pub fn datumesh_store::Store::slice_members(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceMember>>
 pub fn datumesh_store::Store::slice_page(&self, &datumesh_core::slice::Slice, &str, core::option::Option<&[u8]>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::Store::slice_seq(&self, &datumesh_core::slice::Slice) -> datumesh_store::Result<i64>
+pub fn datumesh_store::Store::slice_seq_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet) -> datumesh_store::Result<i64>
 pub fn datumesh_store::Store::slice_values(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
+pub fn datumesh_store::Store::slice_values_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::Store::slice_values_limit(&self, &datumesh_core::slice::Slice, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::Store::slice_values_page(&self, &datumesh_core::slice::Slice, &str, core::option::Option<&str>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::Store::slice_withdrawn_latest(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
+pub fn datumesh_store::Store::slice_withdrawn_latest_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::Store::standing(&self, &datumesh_store::Lineage, &str, bool) -> datumesh_store::Result<(datumesh_store::HighWater, bool)>
 pub fn datumesh_store::Store::stored_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
 pub fn datumesh_store::Store::stored_asof_with_receipt(&self, &str, &str) -> datumesh_store::Result<core::option::Option<(datumesh_store::Version, alloc::borrow::Cow<'_, [u8]>)>>
@@ -1075,6 +1136,7 @@ pub fn datumesh_store::Store::unnamed_function_tests(&self, usize) -> datumesh_s
 pub fn datumesh_store::Store::upsert_catalog(&self, &[datumesh_store::CatalogEntry]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
 pub fn datumesh_store::Store::upsert_catalog_ext(&self, &[datumesh_store::CatalogEntryExt]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
 pub fn datumesh_store::Store::upsert_key_values(&self, &str, &str, &[datumesh_store::KeyValue]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
+pub fn datumesh_store::Store::value_candidates(&self, &datumesh_core::slice::Slice, usize) -> datumesh_store::Result<usize>
 pub fn datumesh_store::Store::vector_available(&self) -> bool
 pub fn datumesh_store::Store::vector_find(&self, &str, &[f32], usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Hit>>
 pub fn datumesh_store::Store::version_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
@@ -1098,6 +1160,7 @@ pub fn datumesh_store::PgStore::catalog_entry_ext(&self, datumesh_store::Catalog
 pub fn datumesh_store::PgStore::catalog_summary(&self) -> datumesh_store::Result<datumesh_store::Summary>
 pub fn datumesh_store::PgStore::cell_count(&self, &str, &str, &str) -> datumesh_store::Result<u64>
 pub fn datumesh_store::PgStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn datumesh_store::PgStore::cell_values(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_core::model::Scalar>>
 pub fn datumesh_store::PgStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::PgStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
 pub fn datumesh_store::PgStore::class_bindings_from(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String, core::option::Option<alloc::string::String>)>>
@@ -1129,6 +1192,7 @@ pub fn datumesh_store::PgStore::high_water(&self, &datumesh_store::Lineage, core
 pub fn datumesh_store::PgStore::inputs(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::key_is_open(&self, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::key_value_count(&self, &str, &str) -> datumesh_store::Result<u64>
+pub fn datumesh_store::PgStore::keyed_read(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<alloc::string::String>>>
 pub fn datumesh_store::PgStore::later_bound(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::string::String>>
 pub fn datumesh_store::PgStore::latest(&self, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
 pub fn datumesh_store::PgStore::latest_many(&self, &[&str]) -> datumesh_store::Result<alloc::vec::Vec<core::option::Option<datumesh_store::Version>>>
@@ -1159,6 +1223,7 @@ pub fn datumesh_store::PgStore::put_descriptor(&self, &[u8]) -> datumesh_store::
 pub fn datumesh_store::PgStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::PgStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_function_test(&self, &datumesh_store::FunctionTest) -> datumesh_store::Result<bool>
+pub fn datumesh_store::PgStore::put_keyed_reads(&self, &[datumesh_store::KeyedRead]) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::put_listed_host(&self, &datumesh_store::ListedHost) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::put_listing(&self, &datumesh_store::Listing) -> datumesh_store::Result<datumesh_store::ListingWrite>
 pub fn datumesh_store::PgStore::put_manifest(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
@@ -1184,7 +1249,9 @@ pub fn datumesh_store::PgStore::seq_taken(&self) -> datumesh_store::Result<core:
 pub fn datumesh_store::PgStore::set_function_branches(&self, &str, u32, u32) -> datumesh_store::Result<()>
 pub fn datumesh_store::PgStore::set_listing_unreached(&self, &str, core::option::Option<&str>) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::slice_changed_after(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<bool>
+pub fn datumesh_store::PgStore::slice_changed_after_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::PgStore::slice_definition(&self, &str) -> datumesh_store::Result<core::option::Option<datumesh_core::slice::Slice>>
+pub fn datumesh_store::PgStore::slice_departed_latest(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::PgStore::slice_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::slice_entries(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::PgStore::slice_member_hashes(&self, &datumesh_core::slice::Slice, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
@@ -1192,10 +1259,13 @@ pub fn datumesh_store::PgStore::slice_member_hashes_within(&self, &datumesh_core
 pub fn datumesh_store::PgStore::slice_members(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceMember>>
 pub fn datumesh_store::PgStore::slice_page(&self, &datumesh_core::slice::Slice, &str, core::option::Option<&[u8]>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::PgStore::slice_seq(&self, &datumesh_core::slice::Slice) -> datumesh_store::Result<i64>
+pub fn datumesh_store::PgStore::slice_seq_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet) -> datumesh_store::Result<i64>
 pub fn datumesh_store::PgStore::slice_values(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
+pub fn datumesh_store::PgStore::slice_values_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::PgStore::slice_values_limit(&self, &datumesh_core::slice::Slice, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::PgStore::slice_values_page(&self, &datumesh_core::slice::Slice, &str, core::option::Option<&str>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::PgStore::slice_withdrawn_latest(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
+pub fn datumesh_store::PgStore::slice_withdrawn_latest_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::PgStore::standing(&self, &datumesh_store::Lineage, &str, bool) -> datumesh_store::Result<(datumesh_store::HighWater, bool)>
 pub fn datumesh_store::PgStore::stored_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
 pub fn datumesh_store::PgStore::stored_asof_with_receipt(&self, &str, &str) -> datumesh_store::Result<core::option::Option<(datumesh_store::Version, alloc::borrow::Cow<'_, [u8]>)>>
@@ -1206,6 +1276,7 @@ pub fn datumesh_store::PgStore::unnamed_function_tests(&self, usize) -> datumesh
 pub fn datumesh_store::PgStore::upsert_catalog(&self, &[datumesh_store::CatalogEntry]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
 pub fn datumesh_store::PgStore::upsert_catalog_ext(&self, &[datumesh_store::CatalogEntryExt]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
 pub fn datumesh_store::PgStore::upsert_key_values(&self, &str, &str, &[datumesh_store::KeyValue]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
+pub fn datumesh_store::PgStore::value_candidates(&self, &datumesh_core::slice::Slice, usize) -> datumesh_store::Result<usize>
 pub fn datumesh_store::PgStore::vector_available(&self) -> bool
 pub fn datumesh_store::PgStore::vector_find(&self, &str, &[f32], usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Hit>>
 pub fn datumesh_store::PgStore::version_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
@@ -1229,6 +1300,7 @@ pub fn datumesh_store::SqliteStore::catalog_entry_ext(&self, datumesh_store::Cat
 pub fn datumesh_store::SqliteStore::catalog_summary(&self) -> datumesh_store::Result<datumesh_store::Summary>
 pub fn datumesh_store::SqliteStore::cell_count(&self, &str, &str, &str) -> datumesh_store::Result<u64>
 pub fn datumesh_store::SqliteStore::cell_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn datumesh_store::SqliteStore::cell_values(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_core::model::Scalar>>
 pub fn datumesh_store::SqliteStore::change_marker(&self) -> datumesh_store::Result<datumesh_store::ChangeMarker>
 pub fn datumesh_store::SqliteStore::class(&self, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<u8>>>
 pub fn datumesh_store::SqliteStore::class_bindings_from(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String, core::option::Option<alloc::string::String>)>>
@@ -1260,6 +1332,7 @@ pub fn datumesh_store::SqliteStore::high_water(&self, &datumesh_store::Lineage, 
 pub fn datumesh_store::SqliteStore::inputs(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::key_is_open(&self, &str, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::key_value_count(&self, &str, &str) -> datumesh_store::Result<u64>
+pub fn datumesh_store::SqliteStore::keyed_read(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::vec::Vec<alloc::string::String>>>
 pub fn datumesh_store::SqliteStore::later_bound(&self, &str, &str) -> datumesh_store::Result<core::option::Option<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::latest(&self, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
 pub fn datumesh_store::SqliteStore::latest_many(&self, &[&str]) -> datumesh_store::Result<alloc::vec::Vec<core::option::Option<datumesh_store::Version>>>
@@ -1290,6 +1363,7 @@ pub fn datumesh_store::SqliteStore::put_descriptor(&self, &[u8]) -> datumesh_sto
 pub fn datumesh_store::SqliteStore::put_descriptor_hashed(&self, &[u8], &str) -> datumesh_store::Result<alloc::string::String>
 pub fn datumesh_store::SqliteStore::put_embeddings(&self, &str, &[datumesh_store::Embedding]) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_function_test(&self, &datumesh_store::FunctionTest) -> datumesh_store::Result<bool>
+pub fn datumesh_store::SqliteStore::put_keyed_reads(&self, &[datumesh_store::KeyedRead]) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::put_listed_host(&self, &datumesh_store::ListedHost) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::put_listing(&self, &datumesh_store::Listing) -> datumesh_store::Result<datumesh_store::ListingWrite>
 pub fn datumesh_store::SqliteStore::put_manifest(&self, &[u8]) -> datumesh_store::Result<alloc::string::String>
@@ -1315,7 +1389,9 @@ pub fn datumesh_store::SqliteStore::seq_taken(&self) -> datumesh_store::Result<c
 pub fn datumesh_store::SqliteStore::set_function_branches(&self, &str, u32, u32) -> datumesh_store::Result<()>
 pub fn datumesh_store::SqliteStore::set_listing_unreached(&self, &str, core::option::Option<&str>) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::slice_changed_after(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<bool>
+pub fn datumesh_store::SqliteStore::slice_changed_after_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<bool>
 pub fn datumesh_store::SqliteStore::slice_definition(&self, &str) -> datumesh_store::Result<core::option::Option<datumesh_core::slice::Slice>>
+pub fn datumesh_store::SqliteStore::slice_departed_latest(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::SqliteStore::slice_dependents(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::slice_entries(&self, &str) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
 pub fn datumesh_store::SqliteStore::slice_member_hashes(&self, &datumesh_core::slice::Slice, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<alloc::string::String>>
@@ -1323,10 +1399,13 @@ pub fn datumesh_store::SqliteStore::slice_member_hashes_within(&self, &datumesh_
 pub fn datumesh_store::SqliteStore::slice_members(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceMember>>
 pub fn datumesh_store::SqliteStore::slice_page(&self, &datumesh_core::slice::Slice, &str, core::option::Option<&[u8]>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::SqliteStore::slice_seq(&self, &datumesh_core::slice::Slice) -> datumesh_store::Result<i64>
+pub fn datumesh_store::SqliteStore::slice_seq_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet) -> datumesh_store::Result<i64>
 pub fn datumesh_store::SqliteStore::slice_values(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
+pub fn datumesh_store::SqliteStore::slice_values_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::SqliteStore::slice_values_limit(&self, &datumesh_core::slice::Slice, &str, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::SqliteStore::slice_values_page(&self, &datumesh_core::slice::Slice, &str, core::option::Option<&str>, usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::SliceValue>>
 pub fn datumesh_store::SqliteStore::slice_withdrawn_latest(&self, &datumesh_core::slice::Slice, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
+pub fn datumesh_store::SqliteStore::slice_withdrawn_latest_at(&self, &datumesh_core::slice::Slice, &datumesh_store::KeySet, &str) -> datumesh_store::Result<core::option::Option<(alloc::string::String, alloc::string::String)>>
 pub fn datumesh_store::SqliteStore::standing(&self, &datumesh_store::Lineage, &str, bool) -> datumesh_store::Result<(datumesh_store::HighWater, bool)>
 pub fn datumesh_store::SqliteStore::stored_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>
 pub fn datumesh_store::SqliteStore::stored_asof_with_receipt(&self, &str, &str) -> datumesh_store::Result<core::option::Option<(datumesh_store::Version, alloc::borrow::Cow<'_, [u8]>)>>
@@ -1337,6 +1416,7 @@ pub fn datumesh_store::SqliteStore::unnamed_function_tests(&self, usize) -> datu
 pub fn datumesh_store::SqliteStore::upsert_catalog(&self, &[datumesh_store::CatalogEntry]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
 pub fn datumesh_store::SqliteStore::upsert_catalog_ext(&self, &[datumesh_store::CatalogEntryExt]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
 pub fn datumesh_store::SqliteStore::upsert_key_values(&self, &str, &str, &[datumesh_store::KeyValue]) -> datumesh_store::Result<alloc::vec::Vec<i64>>
+pub fn datumesh_store::SqliteStore::value_candidates(&self, &datumesh_core::slice::Slice, usize) -> datumesh_store::Result<usize>
 pub fn datumesh_store::SqliteStore::vector_available(&self) -> bool
 pub fn datumesh_store::SqliteStore::vector_find(&self, &str, &[f32], usize) -> datumesh_store::Result<alloc::vec::Vec<datumesh_store::Hit>>
 pub fn datumesh_store::SqliteStore::version_asof(&self, &str, &str) -> datumesh_store::Result<core::option::Option<datumesh_store::Version>>

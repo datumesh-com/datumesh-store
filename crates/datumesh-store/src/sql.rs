@@ -95,23 +95,27 @@ macro_rules! slice_members {
     };
 }
 
-/// The latest withdrawal among the members of a slice of cells as of $5 (SPEC 8.2, 0.6.0): the
+/// The latest withdrawals among the members of a slice of cells as of $5 (SPEC 8.2, 0.6.0): the
 /// candidates from `$with` and `$from`, whose version answering as of $5 (the answering rule of
-/// `stored_asof`) is a withdrawal; the (tx, asof) of the greatest such version, one row.
+/// `stored_asof`) is a withdrawal; the latest `$tx` and the latest `$asof` of such versions, each by
+/// itself, one row (nulls when there is none).
 macro_rules! slice_withdrawn {
-    ($with:expr, $from:expr) => {
+    ($tx:literal, $asof:literal, $with:expr, $from:expr) => {
         concat!(
             $with,
-            "SELECT m.tx, m.asof ",
+            "SELECT max(m.tx), max(m.asof) ",
             $from,
             "
-              CROSS JOIN LATERAL (SELECT v.tx, r.asof, r.value_type = '' AS withdrawn
+              CROSS JOIN LATERAL (SELECT ",
+            $tx,
+            " AS tx, ",
+            $asof,
+            " AS asof, r.value_type = '' AS withdrawn
                                     FROM versions v JOIN receipts r ON r.hash = v.receipt_hash
                                    WHERE v.cell_id = c.cell_id AND v.recorded <= $5 AND r.asof <= $5
                                    ORDER BY v.recorded DESC LIMIT 1) m
               WHERE c.fn_hash = $1 AND c.ns = $2 AND c.fn = $3 AND c.nargs = $4 AND m.withdrawn AND ",
-            slice_match!(),
-            " ORDER BY m.tx DESC, m.asof DESC LIMIT 1"
+            slice_match!()
         )
     };
 }
@@ -139,21 +143,23 @@ macro_rules! slice_seq {
 /// The receipt hashes of the members of a slice of cells, as of $5, at most $16 (decided 27 Nov, B6): the
 /// candidates from `$with` and `$from` and the member rules of slice_members, with the hash the only column
 /// the outer query selects. `$11` is referenced (it is the key arguments' array of the other statements);
-/// the statement's parameters are those of computed_cells.
+/// the statement's parameters are those of computed_cells. `$states`: a further condition, or nothing.
 macro_rules! member_hashes {
-    ($with:expr, $from:expr) => {
+    ($with:expr, $from:expr, $states:expr) => {
         concat!(
             $with,
             "SELECT m.hash ",
             $from,
             "
-              CROSS JOIN LATERAL (SELECT r.hash, r.value_type = '' AS withdrawn
+              CROSS JOIN LATERAL (SELECT r.hash, r.value_type = '' AS withdrawn, r.value_type, r.value
                                     FROM versions v JOIN receipts r ON r.hash = v.receipt_hash
                                    WHERE v.cell_id = c.cell_id AND v.recorded <= $5 AND r.asof <= $5
                                    ORDER BY v.recorded DESC LIMIT 1) m
               WHERE c.fn_hash = $1 AND c.ns = $2 AND c.fn = $3 AND c.nargs = $4 AND $11::text[] IS NOT NULL AND ",
             slice_match!(),
-            " AND NOT m.withdrawn LIMIT $16"
+            " AND NOT m.withdrawn",
+            $states,
+            " LIMIT $16"
         )
     };
 }
@@ -242,6 +248,33 @@ macro_rules! drive_num {
             value_probes!("a.cell_id"),
             ") "
         )
+    };
+}
+
+/// The cells that ever recorded a value ($12 its type, $13 its lexical form; `cell_values`, by its key).
+macro_rules! with_value {
+    () => {
+        "WITH cand AS MATERIALIZED (
+            SELECT h.cell_id FROM cell_values h WHERE h.fn_hash = $1 AND h.value_type = $12 AND h.value = $13) "
+    };
+}
+/// Of the versions answering, those that state the value: compared last, so that a cell which had it is no member.
+macro_rules! states_value {
+    () => {
+        " AND m.value_type = $12 AND m.value = $13"
+    };
+}
+/// The cells at a set of keys: found by one of the arguments ($12; its values, each once, $13 and $14: type, value), then
+/// the whole key compared, the arguments $15 in name order as length and text of each type and value, among $16.
+macro_rules! with_keys {
+    () => {
+        "WITH cand AS MATERIALIZED (
+            SELECT a.cell_id FROM unnest($13::text[], $14::text[]) AS u(type, value)
+              JOIN cell_args a ON a.fn_hash = $1 AND a.name = $12 AND a.type = u.type AND a.value = u.value
+             WHERE (SELECT string_agg(char_length(b.type) || ':' || b.type || char_length(b.value) || ':' || b.value, ''
+                                      ORDER BY b.name)
+                      FROM cell_args b WHERE b.cell_id = a.cell_id AND b.name = ANY($15::text[]))
+                   IN (SELECT unnest($16::text[]))) "
     };
 }
 
@@ -611,23 +644,58 @@ statements! {
     // The same with the receipt's value and the member's cell from the index (0.3.2): (tx,
     // receipt_hash, asof, value_type, value, ns, fn, fn_hash, "name:type:value" of each
     // argument by name, cell_id, key).
-    // The latest withdrawal among a slice's members as of $5 (0.6.0; SPEC 8.2): (tx, asof).
-    SliceWithdrawnAll = slice_withdrawn!(no_with!(), from_all!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
-    SliceWithdrawnText = slice_withdrawn!(drive_text!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
-    SliceWithdrawnNum = slice_withdrawn!(drive_num!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    // The latest withdrawals among a slice's members as of $5 (0.6.0; SPEC 8.2): (tx, asof).
+    SliceWithdrawnAll = slice_withdrawn!("v.tx", "r.asof", no_with!(), from_all!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    SliceWithdrawnText = slice_withdrawn!("v.tx", "r.asof", drive_text!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    SliceWithdrawnNum = slice_withdrawn!("v.tx", "r.asof", drive_num!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    // At keys: by recorded time, and an asof not before it.
+    SliceWithdrawnKeys = slice_withdrawn!("v.recorded", "GREATEST(r.asof, v.recorded)", with_keys!(), from_drive!())
+        => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY];
     SliceValuesAll = slice_members!(no_with!(), from_all!(), "r.value_type, r.value", "m.value_type, m.value, c.ns, c.fn, c.fn_hash,
                     ARRAY(SELECT a.name || ':' || a.type || ':' || a.value FROM cell_args a WHERE a.cell_id = c.cell_id ORDER BY a.name), c.sort_key") => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
     SliceValuesText = slice_members!(drive_text!(), from_drive!(), "r.value_type, r.value", "m.value_type, m.value, c.ns, c.fn, c.fn_hash,
                     ARRAY(SELECT a.name || ':' || a.type || ':' || a.value FROM cell_args a WHERE a.cell_id = c.cell_id ORDER BY a.name), c.sort_key") => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
     SliceValuesNum = slice_members!(drive_num!(), from_drive!(), "r.value_type, r.value", "m.value_type, m.value, c.ns, c.fn, c.fn_hash,
                     ARRAY(SELECT a.name || ':' || a.type || ':' || a.value FROM cell_args a WHERE a.cell_id = c.cell_id ORDER BY a.name), c.sort_key") => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    // By value (provisional): the parameters of the others, $12 and $13 the value's type and lexical form.
+    SliceValuesValue = concat!(slice_members!(with_value!(), from_drive!(), "r.value_type, r.value", "m.value_type, m.value, c.ns, c.fn, c.fn_hash,
+                    ARRAY(SELECT a.name || ':' || a.type || ':' || a.value FROM cell_args a WHERE a.cell_id = c.cell_id ORDER BY a.name), c.sort_key"), states_value!())
+        => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    SliceMembersValue = concat!(slice_members!(with_value!(), from_drive!(), "r.bytes, r.value_type, r.value", "m.bytes"), states_value!())
+        => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    MemberHashesValue = member_hashes!(with_value!(), from_drive!(), states_value!())
+        => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT, INT8];
+    // Every version answering at some time up to $5 of the cells that ever had a value (`slices::departed`).
+    ValueVersions = concat!(
+        with_value!(),
+        "SELECT c.cell_id, v.recorded, r.asof, (r.value_type = $12 AND r.value = $13) ",
+        from_drive!(),
+        " JOIN versions v ON v.cell_id = c.cell_id JOIN receipts r ON r.hash = v.receipt_hash
+          WHERE c.fn_hash = $1 AND c.ns = $2 AND c.fn = $3 AND c.nargs = $4 AND v.recorded <= $5 AND r.asof <= $5 AND ",
+        slice_match!()
+    ) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    // The values a cell's versions recorded, from the versions and not from cell_values.
+    CellValuesOf = "SELECT DISTINCT r.value_type, r.value FROM versions v JOIN receipts r ON r.hash = v.receipt_hash
+                     WHERE v.cell_id = $1 AND r.value_type <> '' AND r.value_type <> 'blob'" => [TEXT];
+    // How many cells ever had a value, at most $4.
+    ValueCandidates = "SELECT count(*) FROM (SELECT 1 FROM cell_values
+                        WHERE fn_hash = $1 AND value_type = $2 AND value = $3 LIMIT $4) x" => [TEXT, TEXT, TEXT, INT8];
+    // At keys (provisional): $12 the argument the cells are found by, $13 and $14 its values, $15 the names of the keys'
+    // arguments, $16 the keys.
+    SliceValuesKeys = slice_members!(with_keys!(), from_drive!(), "r.value_type, r.value", "m.value_type, m.value, c.ns, c.fn, c.fn_hash,
+                    ARRAY(SELECT a.name || ':' || a.type || ':' || a.value FROM cell_args a WHERE a.cell_id = c.cell_id ORDER BY a.name), c.sort_key")
+        => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY];
+    KeyedReadsPut = "INSERT INTO keyed_reads (receipt_hash, entry, names)
+                     SELECT DISTINCT ON (r, e) r, e, n FROM unnest($1::text[], $2::text[], $3::text[]) AS x(r, e, n)
+                     ON CONFLICT DO NOTHING" => [TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY];
+    KeyedReadGet = "SELECT names FROM keyed_reads WHERE receipt_hash = $1 AND entry = $2" => [TEXT, TEXT];
     // The receipt hashes of the members as of $5, at most $16, in no particular order (slice_member_hashes,
     // slice_member_hashes_within): member_hashes!, so the outer query selects the hash only.
-    MemberHashesAll = member_hashes!(no_with!(), from_all!())
+    MemberHashesAll = member_hashes!(no_with!(), from_all!(), "")
         => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT, INT8];
-    MemberHashesText = member_hashes!(drive_text!(), from_drive!())
+    MemberHashesText = member_hashes!(drive_text!(), from_drive!(), "")
         => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT, INT8];
-    MemberHashesNum = member_hashes!(drive_num!(), from_drive!())
+    MemberHashesNum = member_hashes!(drive_num!(), from_drive!(), "")
         => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT, INT8];
     // How many cells (up to 10,001) an argument's range holds, to choose the range scanned.
     SliceProbeText = "SELECT count(*) FROM (SELECT 1 FROM cell_args a
@@ -680,6 +748,8 @@ statements! {
     SliceSeqAll = slice_seq!(no_with!(), from_all!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
     SliceSeqText = slice_seq!(drive_text!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
     SliceSeqNum = slice_seq!(drive_num!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    SliceSeqValue = slice_seq!(with_value!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    SliceSeqKeys = slice_seq!(with_keys!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY];
     // A version slice's cell: the highest seq of its versions, 0 when none.
     VersionSeqMax = "SELECT COALESCE(max(seq), 0) FROM versions WHERE cell_id = $1" => [TEXT];
     // fn_seq (G3, 0.6.5): one probe of the function's row (primary key), 0 when none.
@@ -712,6 +782,8 @@ statements! {
     ChangedCandAll = changed_cand!(no_with!(), from_all!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
     ChangedCandText = changed_cand!(drive_text!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
     ChangedCandNum = changed_cand!(drive_num!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    ChangedCandValue = changed_cand!(with_value!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT, TEXT, TEXT];
+    ChangedCandKeys = changed_cand!(with_keys!(), from_drive!()) => [TEXT, TEXT, TEXT, INT4, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY, TEXT_ARRAY];
     // How many receipts of the function have an asof after A, and how many cells it has (up
     // to 10,001), to choose between the two.
     // (Ordered as the indexes are, so that a probe is an index scan of at most 10,001 entries

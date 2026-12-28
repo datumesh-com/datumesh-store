@@ -404,6 +404,106 @@ pub(crate) fn check_member_set(set: &MemberSet) -> Result<()> {
     Ok(())
 }
 
+/// The keys at which some of the open and ranged arguments of a slice of cells are read
+/// ([`Store::slice_values_at`]): the arguments' names, sorted, and the keys, each a typed value for each of them.
+/// Provisional.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct KeySet {
+    names: Vec<String>,
+    keys: BTreeSet<Vec<Scalar>>,
+}
+
+impl KeySet {
+    /// The keys `keys` of the arguments `names`, each key a value for each name, in the order of `names`; a key given twice
+    /// counts once. No name, or a key of another length, is `E_SCHEMA`; a name given twice is `E_CANON_SET`.
+    pub fn new<N: Into<String>>(
+        names: impl IntoIterator<Item = N>,
+        keys: impl IntoIterator<Item = Vec<Scalar>>,
+    ) -> Result<KeySet> {
+        let names: Vec<String> = names.into_iter().map(Into::into).collect();
+        let bad = |code, what: &str| Err(Error::Invalid(datumesh_core::Error::new(code, "$.keys", what)));
+        if names.is_empty() {
+            return bad(datumesh_core::ErrorCode::Schema, "keys are of at least one argument");
+        }
+        let mut order: Vec<usize> = (0..names.len()).collect();
+        order.sort_by(|a, b| names[*a].cmp(&names[*b]));
+        let sorted: Vec<String> = order.iter().map(|i| names[*i].clone()).collect();
+        if sorted.windows(2).any(|w| w[0] == w[1]) {
+            return bad(datumesh_core::ErrorCode::CanonSet, "an argument is named twice");
+        }
+        let mut out = BTreeSet::new();
+        for k in keys {
+            if k.len() != names.len() {
+                return bad(datumesh_core::ErrorCode::Schema, "a key has a value for each argument");
+            }
+            out.insert(order.iter().map(|i| k[*i].clone()).collect());
+        }
+        Ok(KeySet { names: sorted, keys: out })
+    }
+
+    /// The names of the arguments, ascending.
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// The keys, ascending, each in the order of [`names`](KeySet::names).
+    pub fn keys(&self) -> impl Iterator<Item = &[Scalar]> {
+        self.keys.iter().map(Vec::as_slice)
+    }
+
+    /// How many keys there are.
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    /// Whether there is none.
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    /// The key at which the cell with the arguments `args` stands, in the order of [`names`](KeySet::names); `None` when it
+    /// lacks one of them.
+    pub fn key_of(&self, args: &datumesh_core::Args) -> Option<Vec<Scalar>> {
+        self.names.iter().map(|n| args.get(n).and_then(datumesh_core::Arg::scalar).cloned()).collect()
+    }
+
+    /// Whether the cell with the arguments `args` stands at one of the keys.
+    pub fn contains(&self, args: &datumesh_core::Args) -> bool {
+        self.key_of(args).is_some_and(|k| self.keys.contains(&k))
+    }
+}
+
+/// A slice entry of a computed receipt whose members were read at the keys of some arguments, and not as the whole list
+/// ([`Store::put_keyed_reads`]). Provisional.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct KeyedRead {
+    /// The computed receipt.
+    pub receipt_hash: String,
+    /// The entry among its inputs.
+    pub entry: String,
+    /// The arguments the keys are of, ascending. The keys are those of the entry's members.
+    pub names: Vec<String>,
+}
+
+impl KeyedRead {
+    /// That `receipt_hash` read `entry` at keys of the arguments `names` (sorted, each once).
+    pub fn new(receipt_hash: &str, entry: &str, names: &[String]) -> KeyedRead {
+        KeyedRead { receipt_hash: receipt_hash.to_string(), entry: entry.to_string(), names: names.to_vec() }
+    }
+
+    pub(crate) fn check(&self) -> Result<()> {
+        check_hex(&self.receipt_hash, 64, "receipt_hash")?;
+        check_member_entry(&self.entry)?;
+        if self.names.is_empty() || self.names.windows(2).any(|w| w[0] >= w[1]) {
+            let e =
+                datumesh_core::Error::new(datumesh_core::ErrorCode::CanonSet, "names", "sorted names, at least one");
+            return Err(Error::Invalid(e));
+        }
+        Ok(())
+    }
+}
+
 /// A version of a cell: from transaction time `tx` on, the cell's value is that of the
 /// receipt `receipt_hash`, which states it as of `asof`.
 ///
@@ -1267,6 +1367,12 @@ pub trait Store: Resolver + sealed::Sealed {
     ///
     /// For a version slice `{"cell", "from", "to"}`: [`versions_between`](Store::versions_between)
     /// of its cell. Empty when nothing matches. Since 0.3.1.
+    ///
+    /// For a value slice `{"cell", "value"}` (provisional, SPEC 15.13): the members of its slice of cells whose version
+    /// answering as of `asof` states the value, the same type and lexical form. So for `slice_values`,
+    /// `slice_member_hashes`, and by the cells that ever had the value `slice_seq` (the highest seq among **all** their
+    /// versions, so that it moves when a cell comes in, leaves, is withdrawn or is recorded late) and `slice_changed_after`.
+    /// The paged and limited reads and `slice_withdrawn_latest` refuse a value slice (`E_SCHEMA`).
     fn slice_members(&self, slice: &Slice, asof: &str) -> Result<Vec<SliceMember>>;
     /// The stored versions of `cell_id` with `from <= tx <= to` that answer as of `asof`
     /// (`tx <= asof` and the receipt's `asof <= asof`), ascending by tx, each with its
@@ -1290,15 +1396,76 @@ pub trait Store: Resolver + sealed::Sealed {
     /// the function's receipts with an asof after `asof` or the slice's candidate cells,
     /// whichever is fewer, and one query walks it, stopping at the first match. Since 0.3.2.
     fn slice_changed_after(&self, slice: &Slice, asof: &str) -> Result<bool>;
-    /// The latest withdrawal among the cells that match `slice` (SPEC 8.2, spec-0.7.0): among
+    /// The latest withdrawals among the cells that match `slice` (SPEC 8.2, spec-0.7.0): among
     /// the cells whose version answering as of `asof` (the rule of `stored_asof`) is a
-    /// withdrawal, the greatest by `tx`, then by `asof`; its `(tx, asof)`. `None` when no such
-    /// cell. A version slice's one cell counts when its answering version is a withdrawal with
+    /// withdrawal, the latest `tx` and the latest `asof`, each by itself: with one signed ahead and a later plain one they
+    /// are of two withdrawals. `None` when no such cell. A version slice's one cell counts when its answering version is a withdrawal with
     /// a `tx` in the slice's range. A malformed instant is `E_CANON_INSTANT`. The default is
     /// [`Error::Unsupported`]. Since 0.6.0.
     fn slice_withdrawn_latest(&self, slice: &Slice, asof: &str) -> Result<Option<(String, String)>> {
         let _ = (slice, asof);
         Err(Error::Unsupported("the withdrawn cells of a slice need a store of 0.6.0".into()))
+    }
+    /// Of the cells of the value slice `value_slice` that had the value as of a time before `asof` and do not have it as of
+    /// `asof`: the latest recorded time and the latest asof of their departures, each by itself (SPEC 8.2, 15.13). A cell's
+    /// departure is the version or withdrawal that answered first after the last one with the value; its asof here is not
+    /// before its recording, as a member's answer is not. `None` when no cell left. In place of
+    /// [`slice_withdrawn_latest`](Store::slice_withdrawn_latest) for a value slice; any other slice is refused. The default is
+    /// [`Error::Unsupported`]. Provisional.
+    fn slice_departed_latest(&self, value_slice: &Slice, asof: &str) -> Result<Option<(String, String)>> {
+        let _ = (value_slice, asof);
+        Err(Error::Unsupported("the rows that left a value need a store that keeps the rows by value".into()))
+    }
+    /// Every value a stored version of the cell has recorded, each once, sorted; no withdrawal has one, and a blob is left
+    /// out, as no value slice is of one. From the versions
+    /// themselves. The value slices of all of them may change when a version of the cell is added. The default is
+    /// [`Error::Unsupported`]. Provisional.
+    fn cell_values(&self, cell_id: &str) -> Result<Vec<Scalar>> {
+        let _ = cell_id;
+        Err(Error::Unsupported("the values of a cell need a store that keeps the rows by value".into()))
+    }
+    /// How many cells ever recorded the value of `value_slice`, at most `limit`: those a read of it looks at, before its
+    /// arguments are compared. The default is [`Error::Unsupported`]. Provisional.
+    fn value_candidates(&self, value_slice: &Slice, limit: usize) -> Result<usize> {
+        let _ = (value_slice, limit);
+        Err(Error::Unsupported("the cells of a value need a store that keeps the rows by value".into()))
+    }
+    /// [`slice_values`](Store::slice_values) of the slice of cells `cells`, only at the keys `keys` of some of its open or
+    /// ranged arguments. The default is [`Error::Unsupported`]. Provisional.
+    fn slice_values_at(&self, cells: &Slice, keys: &KeySet, asof: &str) -> Result<Vec<SliceValue>> {
+        let _ = (cells, keys, asof);
+        Err(Error::Unsupported("a slice at keys needs a store that reads one".into()))
+    }
+    /// [`slice_seq`](Store::slice_seq) of the slice of cells `cells`, only at `keys`. The default is
+    /// [`Error::Unsupported`]. Provisional.
+    fn slice_seq_at(&self, cells: &Slice, keys: &KeySet) -> Result<i64> {
+        let _ = (cells, keys);
+        Err(Error::Unsupported("a slice at keys needs a store that reads one".into()))
+    }
+    /// [`slice_changed_after`](Store::slice_changed_after) of the slice of cells `cells`, only at `keys`. The default is
+    /// [`Error::Unsupported`]. Provisional.
+    fn slice_changed_after_at(&self, cells: &Slice, keys: &KeySet, asof: &str) -> Result<bool> {
+        let _ = (cells, keys, asof);
+        Err(Error::Unsupported("a slice at keys needs a store that reads one".into()))
+    }
+    /// The latest withdrawals among the cells of `cells` at `keys`: the latest recorded time and the latest asof (not before
+    /// the recording), each by itself, as [`slice_departed_latest`](Store::slice_departed_latest) gives them. The default is
+    /// [`Error::Unsupported`]. Provisional.
+    fn slice_withdrawn_latest_at(&self, cells: &Slice, keys: &KeySet, asof: &str) -> Result<Option<(String, String)>> {
+        let _ = (cells, keys, asof);
+        Err(Error::Unsupported("a slice at keys needs a store that reads one".into()))
+    }
+    /// Records which entries of computed receipts were read at keys, in one transaction; one recorded already is left as it
+    /// is. The receipts are stored. The default is [`Error::Unsupported`]. Provisional.
+    fn put_keyed_reads(&self, reads: &[KeyedRead]) -> Result<()> {
+        let _ = reads;
+        Err(Error::Unsupported("the reads at keys need a store that records them".into()))
+    }
+    /// The arguments at whose keys the receipt `receipt_hash` read the entry `entry`; `None` when that is not recorded, and
+    /// then the entry counts as the whole list. The default is [`Error::Unsupported`]. Provisional.
+    fn keyed_read(&self, receipt_hash: &str, entry: &str) -> Result<Option<Vec<String>>> {
+        let _ = (receipt_hash, entry);
+        Err(Error::Unsupported("the reads at keys need a store that records them".into()))
     }
     /// The cells of `slice` (matched as [`slice_values`](Store::slice_values) matches them: the
     /// fixed arguments, `fn_hash`, `ns`, `fn` and the number of arguments) that have a computed

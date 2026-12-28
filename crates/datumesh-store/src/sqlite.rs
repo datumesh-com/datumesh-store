@@ -17,13 +17,16 @@ use crate::error::{Db, Error, Result};
 use crate::listings::{
     check_listed_host, check_listing, listing_facets_json, parse_subjects, same_listing, subjects_json,
 };
-use crate::slices::{check_entry, cmp_keys, is_hash, is_instant, version_slice, Constraint, Kind, Pattern};
+use crate::slices::{
+    check_entry, cmp_keys, departed, is_hash, is_instant, sort_item, version_slice, Constraint, Had, Kind, Narrow,
+    Pattern,
+};
 use crate::sqlite_sql::L;
 use crate::{
     later_than, not_canonical_class, parse_receipt, stored_value, unbound, Binding, CatalogEntry, CatalogEntryExt,
     CatalogKind, CellWrite, ClassBinding, Dictionary, DictionaryValue, Embedding, FacetedEntry, FunctionTest, Hit,
-    KeyValue, MemberSet, Namespace, PendingEmbedding, SliceMember, SliceValue, Store, Summary, SummaryEntry,
-    TestSummary, Version, FIND_MISSES_CAP, WITHDRAWN_VALUE,
+    KeySet, KeyValue, KeyedRead, MemberSet, Namespace, PendingEmbedding, SliceMember, SliceValue, Store, Summary,
+    SummaryEntry, TestSummary, Version, FIND_MISSES_CAP, WITHDRAWN_VALUE,
 };
 use crate::{ListedHost, Listing, ListingWrite};
 use datumesh_core::json::{self, Value};
@@ -520,7 +523,7 @@ impl SqliteStore {
         if version_slice(slice, &v)?.is_some() {
             return Ok(crate::hashes_limited(self.slice_members(slice, asof)?, limit));
         }
-        let p = Pattern::of(&v)?;
+        let p = Pattern::by_value(slice, &v)?;
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.run(op, |c| {
             // The deadline interrupts the statement from a timer thread (rusqlite's interrupt handle: the
@@ -538,8 +541,7 @@ impl SqliteStore {
                 (stop, timer)
             });
             let out: Result<Vec<String>> = (|| {
-                let (d, _) = drive(&p, c, false)?;
-                let q = if d.is_some() { L::MemberHashesDrive } else { L::MemberHashesAll };
+                let (q, d) = pick(&p, c, &[L::MemberHashesAll, L::MemberHashesDrive, L::MemberHashesValue])?;
                 let mut binds = params(&p, asof, d);
                 binds.push((":limit", SqlValue::Integer(limit)));
                 let mut st = c.prepare_cached(q.sql()).db()?;
@@ -1555,11 +1557,8 @@ impl Store for SqliteStore {
                 c.prepare_cached(L::VersionSeqMax.sql()).db()?.query_row([cell_id.as_str()], |r| r.get(0)).db()
             });
         }
-        let p = Pattern::of(&v)?;
-        self.run("slice_seq", |c| {
-            let seqs = rows(&p, c, "", [L::SliceSeqAll, L::SliceSeqDrive], |r| r.get::<_, i64>(0))?;
-            Ok(seqs.into_iter().max().unwrap_or(0))
-        })
+        let p = Pattern::by_value(slice, &v)?;
+        self.run("slice_seq", |c| seq_of(&p, c))
     }
 
     fn slice_definition_checked(&self, slice_id: &str) -> Result<Option<Slice>> {
@@ -2612,9 +2611,10 @@ impl Store for SqliteStore {
         if let Some((cell_id, from, to)) = version_slice(slice, &v)? {
             return self.versions_between(&cell_id, &from, &to, asof);
         }
-        let p = Pattern::of(&v)?;
+        let p = Pattern::by_value(slice, &v)?;
         self.run("slice_members", |c| {
-            let rows = rows(&p, c, asof, [L::SliceMembersAll, L::SliceMembersDrive], |r| {
+            let qs = [L::SliceMembersAll, L::SliceMembersDrive, L::SliceMembersValue];
+            let rows = rows(&p, c, asof, &qs, |r| {
                 let cell_id: String = r.get(5)?;
                 Ok((
                     SliceMember {
@@ -2667,15 +2667,8 @@ impl Store for SqliteStore {
                 Ok(out)
             });
         }
-        let p = Pattern::of(&v)?;
-        self.run("slice_values", |c| {
-            let rows = rows(&p, c, asof, [L::SliceValuesAll, L::SliceValuesDrive], value_columns)?;
-            let mut values = Vec::with_capacity(rows.len());
-            for row in rows {
-                values.push(value_of(row)?);
-            }
-            in_key_order_parsed(&p, values, |m| &m.version.cell_id)
-        })
+        let p = Pattern::by_value(slice, &v)?;
+        self.run("slice_values", |c| values_of(&p, c, asof))
     }
 
     fn slice_withdrawn_latest(&self, slice: &Slice, asof: &str) -> Result<Option<(String, String)>> {
@@ -2692,6 +2685,92 @@ impl Store for SqliteStore {
         self.run("slice_withdrawn_latest", |c| withdrawn_latest(&p, c, asof))
     }
 
+    fn slice_departed_latest(&self, value_slice: &Slice, asof: &str) -> Result<Option<(String, String)>> {
+        check_instant(asof, "asof")?;
+        let p = value_pattern(value_slice)?;
+        self.run("slice_departed_latest", |c| {
+            // The value is the only thing the versions are looked for by.
+            let had = rows(&p, c, asof, &[L::ValueVersions; 3], |r| {
+                Ok(Had { cell_id: r.get(0)?, recorded: r.get(1)?, asof: r.get(2)?, has: r.get(3)? })
+            })?;
+            Ok(departed(had))
+        })
+    }
+
+    fn cell_values(&self, cell_id: &str) -> Result<Vec<Scalar>> {
+        check_hex(cell_id, 64, "cell_id")?;
+        self.run("cell_values", |c| {
+            let mut st = c.prepare_cached(L::CellValuesOf.sql()).db()?;
+            let found = st.query_map([cell_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).db()?;
+            let mut out = Vec::new();
+            for r in found {
+                let (ty, value) = r.db()?;
+                out.push(Scalar::from_lexical(Type::from_name(&ty).ok_or_else(|| bad("type"))?, &value)?);
+            }
+            out.sort();
+            Ok(out)
+        })
+    }
+
+    fn value_candidates(&self, value_slice: &Slice, limit: usize) -> Result<usize> {
+        let Some((cells, value)) = value_slice.value_part() else { return Err(not_by_value()) };
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let n: i64 = self.run("value_candidates", |c| {
+            c.prepare_cached(L::ValueCandidates.sql())
+                .db()?
+                .query_row(rusqlite::params![cells.fn_hash(), value.ty().as_str(), value.lexical(), limit], |r| {
+                    r.get(0)
+                })
+                .db()
+        })?;
+        Ok(usize::try_from(n).unwrap_or(0))
+    }
+
+    fn slice_values_at(&self, cells: &Slice, keys: &KeySet, asof: &str) -> Result<Vec<SliceValue>> {
+        check_instant(asof, "asof")?;
+        let p = Pattern::at_keys(cells, keys)?;
+        self.run("slice_values_at", |c| values_of(&p, c, asof))
+    }
+
+    fn slice_seq_at(&self, cells: &Slice, keys: &KeySet) -> Result<i64> {
+        let p = Pattern::at_keys(cells, keys)?;
+        self.run("slice_seq_at", |c| seq_of(&p, c))
+    }
+
+    fn slice_changed_after_at(&self, cells: &Slice, keys: &KeySet, asof: &str) -> Result<bool> {
+        check_instant(asof, "asof")?;
+        let p = Pattern::at_keys(cells, keys)?;
+        self.run("slice_changed_after_at", |c| changed_after(&p, c, asof))
+    }
+
+    fn slice_withdrawn_latest_at(&self, cells: &Slice, keys: &KeySet, asof: &str) -> Result<Option<(String, String)>> {
+        check_instant(asof, "asof")?;
+        let p = Pattern::at_keys(cells, keys)?;
+        self.run("slice_withdrawn_latest_at", |c| withdrawn_latest(&p, c, asof))
+    }
+
+    fn put_keyed_reads(&self, reads: &[KeyedRead]) -> Result<()> {
+        reads.iter().try_for_each(KeyedRead::check)?;
+        if reads.is_empty() {
+            return Ok(());
+        }
+        self.write("put_keyed_reads", |c| {
+            for r in reads {
+                exec(c, L::KeyedReadPut, rusqlite::params![r.receipt_hash, r.entry, crate::licences_text(&r.names)])?;
+            }
+            Ok(())
+        })
+    }
+
+    fn keyed_read(&self, receipt_hash: &str, entry: &str) -> Result<Option<Vec<String>>> {
+        check_hex(receipt_hash, 64, "receipt_hash")?;
+        crate::check_member_entry(entry)?;
+        let names: Option<String> = self.run("keyed_read", |c| {
+            c.prepare_cached(L::KeyedReadGet.sql()).db()?.query_row([receipt_hash, entry], |r| r.get(0)).optional().db()
+        })?;
+        names.map(|n| crate::licences_of(&n)).transpose()
+    }
+
     fn slice_changed_after(&self, slice: &Slice, asof: &str) -> Result<bool> {
         check_instant(asof, "asof")?;
         let v = slice.to_value();
@@ -2703,7 +2782,7 @@ impl Store for SqliteStore {
                     .db()
             });
         }
-        let p = Pattern::of(&v)?;
+        let p = Pattern::by_value(slice, &v)?;
         self.run("slice_changed_after", |c| changed_after(&p, c, asof))
     }
 
@@ -3775,33 +3854,102 @@ fn params(p: &Pattern, asof: &str, drive: Option<&Constraint>) -> Vec<(&'static 
         out.push((":d_lo", SqlValue::Text(sort_key(&a.ty, &a.lo))));
         out.push((":d_hi", SqlValue::Text(sort_key(&a.ty, &a.hi))));
     }
+    let array = |items: Vec<Value>| SqlValue::Text(String::from_utf8(Value::Array(items).to_jcs()).unwrap_or_default());
+    match &p.narrow {
+        None => {}
+        Some(Narrow::Value { ty, value }) => {
+            out.push((":v_type", text(ty)));
+            out.push((":v_value", text(value)));
+        }
+        Some(Narrow::Keys(at)) => {
+            let (name, values) = at.drive();
+            let pair = |(ty, v): &(String, String)| {
+                Value::Array(vec![Value::String(ty.clone()), Value::String(sort_key(ty, v))])
+            };
+            // The whole keys as `where_keys!` makes a cell's: the hexadecimal of its sort items, in capitals.
+            let whole = |k: &Vec<(String, String)>| {
+                let items = k.iter().flat_map(|(ty, v)| sort_item(ty, v));
+                Value::String(items.map(|b| format!("{b:02X}")).collect())
+            };
+            out.push((":k_name", text(name)));
+            out.push((":k_drive", array(values.into_iter().map(pair).collect())));
+            out.push((":k_names", array(at.names.iter().cloned().map(Value::String).collect())));
+            out.push((":k_keys", array(at.keys.iter().map(whole).collect())));
+        }
+    }
     out
 }
 
-/// The latest withdrawal among a slice's members as of `asof`: the (tx, asof) of the greatest,
+/// The statement of a member query for `p`: of `qs`, the one over all cells, the one driven by an argument (with that
+/// argument), the one by value, or the one at keys.
+fn pick<'p>(p: &'p Pattern, c: &Connection, qs: &[L]) -> Result<(L, Option<&'p Constraint>)> {
+    let (at, d) = match &p.narrow {
+        Some(Narrow::Value { .. }) => (2, None),
+        Some(Narrow::Keys(_)) => (3, None),
+        None => {
+            let (d, _) = drive(p, c, false)?;
+            (usize::from(d.is_some()), d)
+        }
+    };
+    let q = qs.get(at).ok_or_else(|| Error::Unsupported("this read does not take a value slice or keys".into()))?;
+    Ok((*q, d))
+}
+
+/// The refusal of a slice that is not a value slice where one is asked for.
+fn not_by_value() -> Error {
+    Error::Unsupported("the slice is not a value slice".into())
+}
+
+/// The pattern of a value slice; any other is refused.
+fn value_pattern(slice: &Slice) -> Result<Pattern> {
+    if slice.value_part().is_none() {
+        return Err(not_by_value());
+    }
+    Pattern::by_value(slice, &slice.to_value())
+}
+
+/// The members' values of `p` as of `asof`, in key order.
+fn values_of(p: &Pattern, c: &Connection, asof: &str) -> Result<Vec<SliceValue>> {
+    let qs = [L::SliceValuesAll, L::SliceValuesDrive, L::SliceValuesValue, L::SliceValuesKeys];
+    let rows = rows(p, c, asof, &qs, value_columns)?;
+    let mut values = Vec::with_capacity(rows.len());
+    for row in rows {
+        values.push(value_of(row)?);
+    }
+    in_key_order_parsed(p, values, |m| &m.version.cell_id)
+}
+
+/// The highest seq among the versions of the cells of `p`, 0 when none.
+fn seq_of(p: &Pattern, c: &Connection) -> Result<i64> {
+    let qs = [L::SliceSeqAll, L::SliceSeqDrive, L::SliceSeqValue, L::SliceSeqKeys];
+    let seqs = rows(p, c, "", &qs, |r| r.get::<_, i64>(0))?;
+    Ok(seqs.into_iter().max().unwrap_or(0))
+}
+
+/// The latest withdrawals among a slice's members as of `asof`: the latest tx and the latest asof, each by itself,
 /// one indexed query (0.6.0; SPEC 8.2).
 fn withdrawn_latest(p: &Pattern, c: &Connection, asof: &str) -> Result<Option<(String, String)>> {
-    let (d, _) = drive(p, c, false)?;
-    let q = if d.is_some() { L::SliceWithdrawnDrive } else { L::SliceWithdrawnAll };
+    let (q, d) = match &p.narrow {
+        Some(Narrow::Keys(_)) => (L::SliceWithdrawnKeys, None),
+        _ => pick(p, c, &[L::SliceWithdrawnAll, L::SliceWithdrawnDrive])?,
+    };
     let mut st = c.prepare_cached(q.sql()).db()?;
     bind(&mut st, &params(p, asof, d))?;
     let mut rows = st.raw_query();
-    match rows.next().db()? {
-        Some(r) => Ok(Some((r.get::<_, String>(0).db()?, r.get::<_, String>(1).db()?))),
-        None => Ok(None),
-    }
+    // One row, its columns null when no cell is withdrawn.
+    let Some(r) = rows.next().db()? else { return Ok(None) };
+    Ok(r.get::<_, Option<String>>(0).db()?.zip(r.get::<_, Option<String>>(1).db()?))
 }
 
-/// The rows of one of the member queries `qs` (all cells, driven), each made by `make`.
+/// The rows of one of the member queries `qs` (see [`pick`]), each made by `make`.
 fn rows<T>(
     p: &Pattern,
     c: &Connection,
     asof: &str,
-    qs: [L; 2],
+    qs: &[L],
     make: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
 ) -> Result<Vec<T>> {
-    let (d, _) = drive(p, c, false)?;
-    let q = if d.is_some() { qs[1] } else { qs[0] };
+    let (q, d) = pick(p, c, qs)?;
     let mut st = c.prepare_cached(q.sql()).db()?;
     bind(&mut st, &params(p, asof, d))?;
     let mut rows = st.raw_query();
@@ -3945,21 +4093,27 @@ fn values_limited(p: &Pattern, c: &Connection, asof: &str, limit: i64) -> Result
 /// Whether a matching cell has a stored version answering from after `asof`: from
 /// whichever side is smaller (both probed, up to 10,001), the function's receipts with an
 /// asof after `asof`, or the slice's candidate cells.
+/// The cells of a value or at keys are looked at themselves.
 fn changed_after(p: &Pattern, c: &Connection, asof: &str) -> Result<bool> {
-    let (d, candidates) = drive(p, c, true)?;
-    let recent: i64 = c
-        .prepare_cached(L::ProbeRecent.sql())
-        .db()?
-        .query_row(rusqlite::params![p.fn_hash, asof], |r| r.get(0))
-        .db()?;
-    let q = if recent <= candidates.unwrap_or(i64::MAX) {
-        L::ChangedRecent
-    } else if d.is_some() {
-        L::ChangedCandDrive
-    } else {
-        L::ChangedCandAll
+    let (q, d) = match &p.narrow {
+        Some(Narrow::Value { .. }) => (L::ChangedCandValue, None),
+        Some(Narrow::Keys(_)) => (L::ChangedCandKeys, None),
+        None => {
+            let (d, candidates) = drive(p, c, true)?;
+            let recent: i64 = c
+                .prepare_cached(L::ProbeRecent.sql())
+                .db()?
+                .query_row(rusqlite::params![p.fn_hash, asof], |r| r.get(0))
+                .db()?;
+            if recent <= candidates.unwrap_or(i64::MAX) {
+                (L::ChangedRecent, None)
+            } else if d.is_some() {
+                (L::ChangedCandDrive, d)
+            } else {
+                (L::ChangedCandAll, None)
+            }
+        }
     };
-    let d = if q == L::ChangedCandDrive { d } else { None };
     let mut st = c.prepare_cached(q.sql()).db()?;
     bind(&mut st, &params(p, asof, d))?;
     let mut rows = st.raw_query();

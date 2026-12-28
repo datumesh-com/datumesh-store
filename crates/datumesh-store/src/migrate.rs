@@ -104,6 +104,11 @@ pub const MIGRATIONS: &[Migration] = &[
     },
     Migration { version: 22, name: "0022_units_types.sql", sql: include_str!("../migrations/0022_units_types.sql") },
     Migration { version: 23, name: "0023_check_marks.sql", sql: include_str!("../migrations/0023_check_marks.sql") },
+    Migration {
+        version: 24,
+        name: "0024_rows_by_value.sql",
+        sql: include_str!("../migrations/0024_rows_by_value.sql"),
+    },
 ];
 
 const TRACKING: &str = "CREATE TABLE IF NOT EXISTS datumesh_schema_migrations (
@@ -364,6 +369,11 @@ pub mod sqlite {
             version: 19,
             name: "0019_check_marks.sql",
             sql: include_str!("../migrations/sqlite/0019_check_marks.sql"),
+        },
+        Migration {
+            version: 20,
+            name: "0020_rows_by_value.sql",
+            sql: include_str!("../migrations/sqlite/0020_rows_by_value.sql"),
         },
     ];
 
