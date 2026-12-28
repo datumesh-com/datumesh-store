@@ -57,7 +57,7 @@ fn key_set(names: &[&str], keys: &[Vec<Scalar>]) -> KeySet {
     let mut keys = keys.to_vec();
     keys.sort();
     keys.dedup();
-    KeySet::new(names.iter().map(|s| s.to_string()).collect(), keys.into_iter().collect()).unwrap()
+    KeySet::new(names.iter().copied(), keys).unwrap()
 }
 
 // ---- receipts ------------------------------------------------------------------------------------------------------
