@@ -29,4 +29,4 @@ opt-level = 3
 
 # CI on this branch only, never in a release: core of the branch.
 [patch.crates-io]
-datumesh-core = { git = "https://github.com/datumesh-com/datumesh-core", rev = "bf694d49f553e97ae3da82ac63bfda28c5657470" }
+datumesh-core = { git = "https://github.com/datumesh-com/datumesh-core", rev = "41528e4c5dd67e232264fe993c3701a7914b931b" }
