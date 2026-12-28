@@ -41,6 +41,8 @@ jobs:
           echo "DATABASE_TLS_URL=postgres://postgres:postgres@localhost:5433/postgres" >> "$GITHUB_ENV"
           echo "DATABASE_TLS_CA_FILE=$RUNNER_TEMP/tls/ca.crt" >> "$GITHUB_ENV"
           echo "DATUMESH_REQUIRE_TLS_TESTS=1" >> "$GITHUB_ENV"
+      # THIS BRANCH ONLY, never in a release: the crates that some tests build find the branch's core too.
+      - run: mkdir -p ~/.cargo && sed -n '/^\[patch.crates-io\]/,$p' Cargo.toml >> ~/.cargo/config.toml && cat ~/.cargo/config.toml
       - run: cargo test --workspace --locked --no-fail-fast
       - name: migrate from empty, re-run, check
         run: |

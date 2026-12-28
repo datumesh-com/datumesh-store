@@ -33,7 +33,7 @@ use std::time::Duration;
 
 use common::*;
 use datumesh_core::{Cell, Manifest, Receipt, ReceiptBuilder, Scalar, Slice, Type};
-use datumesh_store::{migrate, CellWrite, KeySet, PoolOptions, SliceValue, SqliteOptions, SqliteStore};
+use datumesh_store::{migrate, CellWrite, KeySet, Lineage, PoolOptions, SliceValue, SqliteOptions, SqliteStore};
 
 const FIRST: &str = "0001-01-01T00:00:00.000000Z";
 const END: &str = "9999-12-31T23:59:59.999999Z";
@@ -928,6 +928,142 @@ fn a_store_that_holds_versions_is_migrated(b: Backend) {
     look(&hist);
 }
 
+// ---- the marks of an older program ------------------------------------------------------------------------------------
+
+/// What a check of a figure over function `h` is judged by, now and as of times before, at and after every write of the
+/// tests below: the function's order number and recorded time, from `high_water` and from `standing`.
+fn marks(s: &TStore, h: &str) -> Vec<(String, i64, String)> {
+    let l = Lineage { fns: vec![h.to_string()], hosts: vec![SLICE_HOST.to_string()], ..Lineage::default() };
+    let now = s.high_water(&l, None).unwrap();
+    let mut out = vec![("now".to_string(), now.fn_seq, now.fn_recorded)];
+    let mut times = vec![FIRST.to_string(), END.to_string()];
+    for d in 1..=25 {
+        times.push(day(d));
+        times.push(format!("2026-02-{d:02}T12:00:00.000000Z"));
+    }
+    for a in times {
+        let hw = s.high_water(&l, Some(&a)).unwrap();
+        let (standing, _) = s.standing(&l, &a, false).unwrap();
+        assert_eq!(
+            (standing.fn_seq, &standing.fn_recorded),
+            (hw.fn_seq, &hw.fn_recorded),
+            "standing and high_water as of {a}"
+        );
+        out.push((a, hw.fn_seq, hw.fn_recorded));
+    }
+    out
+}
+
+/// The highest order number of the function's versions recorded at or before each time, by the versions themselves.
+fn marks_are_the_versions(s: &TStore, h: &str, ids: &[&str], what: &str) {
+    let versions: Vec<(String, i64)> = ids
+        .iter()
+        .flat_map(|id| s.versions(&row(h, id).id(), FIRST, END).unwrap())
+        .map(|v| (v.recorded, v.seq))
+        .collect();
+    for (a, seq, _) in marks(s, h) {
+        let want = versions.iter().filter(|(r, _)| a == "now" || *r <= a).map(|(_, q)| *q).max().unwrap_or(0);
+        assert_eq!(seq, want, "{what}: as of {a}");
+    }
+}
+
+/// Function (of two), row, day: in order, before every other, between two, at the instant of another, a second version.
+const WRITES: [(usize, &str, u32); 9] = [
+    (0, "a", 5),
+    (1, "a", 6),
+    (0, "b", 10),
+    (0, "c", 7),
+    (1, "b", 3),
+    (0, "d", 10),
+    (0, "a", 12),
+    (0, "e", 2),
+    (0, "f", 20),
+];
+
+/// After a version put by plain SQL the marks are those the store's own `put_version` leaves in a second database.
+fn a_version_by_plain_sql_marks_its_function(b: Backend) {
+    for least_first in [false, true] {
+        let (own_db, sql_db) = (TestDb::migrated(b), TestDb::migrated(b));
+        let (own, sql) = (slice_store(&own_db), slice_store(&sql_db));
+        let two =
+            |s: &TStore| [dates(s), s.put_descriptor(&stored_descriptor(&[("id", Type::String)], "two")).unwrap()];
+        let fns = two(&own);
+        assert_eq!(two(&sql), fns);
+        for (i, (f, id, d)) in WRITES.into_iter().enumerate() {
+            let c = row(&fns[f], id);
+            let bytes = signed(&c, Some(&n("1")), &day(d), &day(d));
+            let r = own.put_receipt(&bytes).unwrap();
+            own.put_version(&c.id(), &day(d), &r).unwrap();
+            assert_eq!(sql.put_receipt(&bytes).unwrap(), r);
+            // Either the least a statement can name, or what the older store named.
+            if (i % 2 == 0) == least_first {
+                sql_db.raw_version(&c.id(), &day(d), &r).unwrap();
+            } else {
+                old_statement(&sql_db, &c, &day(d), &r).unwrap();
+            }
+            let what = format!("write {i}, the least named first: {least_first}");
+            for h in &fns {
+                assert_eq!(marks(&sql, h), marks(&own, h), "{what}");
+                marks_are_the_versions(&sql, h, &["a", "b", "c", "d", "e", "f"], &what);
+            }
+        }
+    }
+}
+
+/// A store whose marks an older program left missing or too low: the migration fills them.
+fn missing_and_low_marks_are_filled_by_the_migration(b: Backend) {
+    let old = if b == Backend::Pg { OLD.0 } else { OLD.1 };
+    // What is done to right marks: nothing, all gone, one gone in the middle, the last gone, one too low, all too low.
+    let harm = [
+        "",
+        "DELETE FROM function_marks",
+        "DELETE FROM function_marks WHERE recorded = '2026-02-07T00:00:00.000000Z'",
+        "DELETE FROM function_marks WHERE recorded = '2026-02-20T00:00:00.000000Z'",
+        "UPDATE function_marks SET seq_upto = 1 WHERE recorded = '2026-02-10T00:00:00.000000Z'",
+        "UPDATE function_marks SET seq_upto = 1",
+    ];
+    for sql in harm {
+        let (own_db, db) = (TestDb::migrated(b), TestDb::empty(b));
+        migrate_to(&db, b, old);
+        let (own, s) = (slice_store(&own_db), slice_store(&db));
+        let h = dates(&own);
+        assert_eq!(dates(&s), h);
+        let ids = ["a", "b", "c", "d", "e", "f"];
+        for (_, id, d) in WRITES.into_iter().filter(|w| w.0 == 0) {
+            let c = row(&h, id);
+            let bytes = signed(&c, Some(&n("1")), &day(d), &day(d));
+            let r = own.put_receipt(&bytes).unwrap();
+            own.put_version(&c.id(), &day(d), &r).unwrap();
+            s.put_receipt(&bytes).unwrap();
+            old_statement(&db, &c, &day(d), &r).unwrap();
+        }
+        // The marks as they should be, whoever wrote them, and then the harm.
+        db.exec("DELETE FROM function_marks").unwrap();
+        db.exec(
+            "INSERT INTO function_marks (fn_hash, recorded, seq_upto)
+             SELECT fn_hash, recorded, max(s) OVER (PARTITION BY fn_hash ORDER BY recorded ROWS UNBOUNDED PRECEDING)
+               FROM (SELECT c.fn_hash, v.recorded, max(v.seq) AS s
+                       FROM versions v JOIN cells c ON c.cell_id = v.cell_id
+                      GROUP BY c.fn_hash, v.recorded) g",
+        )
+        .unwrap();
+        assert_eq!(db.count("function_marks"), 6, "setup: six instants");
+        if !sql.is_empty() {
+            db.exec(sql).unwrap();
+        }
+        drop(s);
+        assert_eq!(apply_rest(&db, b).first(), Some(&(old as u32 + 1)));
+        let s = db.store();
+        assert_eq!(marks(&s, &h), marks(&own, &h), "after {sql:?}");
+        marks_are_the_versions(&s, &h, &ids, sql);
+        // And a version written between two others afterwards raises the later ones.
+        let c = row(&h, "z");
+        let r = s.put_receipt(&signed(&c, Some(&n("1")), &day(8), &day(8))).unwrap();
+        old_statement(&db, &c, &day(8), &r).unwrap();
+        marks_are_the_versions(&s, &h, &["a", "b", "c", "d", "e", "f", "z"], "written after the migration");
+    }
+}
+
 // ---- slice_withdrawn_latest, mended --------------------------------------------------------------------------------
 
 /// Contract case 16: the latest tx and the latest asof, each by itself. Before, both were those of the withdrawal with the
@@ -985,6 +1121,9 @@ fn inst(minutes: usize) -> String {
     format!("2026-03-{:02}T{:02}:{:02}:00.000000Z", 1 + minutes / 1440, (minutes / 60) % 24, minutes % 60)
 }
 
+/// Whether a cell is of the slice.
+type Inside = Box<dyn Fn(&Cell) -> bool>;
+
 /// Rows with two keys moved about at random, signed ahead, withdrawn, recorded again, recorded later than signed, put by the
 /// store and by plain SQL; every read is compared with the history. WHERE_SEED sets another seed.
 fn a_random_history(b: Backend) {
@@ -996,7 +1135,7 @@ fn a_random_history(b: Backend) {
         let s = rec_store(&db, &clock);
         let h = lines(&s);
         let any = r#""*""#;
-        let slices: [(Slice, Box<dyn Fn(&Cell) -> bool>); 3] = [
+        let slices: [(Slice, Inside); 3] = [
             (line_slice(&h, any, any, any), Box::new(all)),
             (
                 line_slice(&h, r#"{"type":"string","value":"x"}"#, any, any),
@@ -1076,6 +1215,8 @@ backends!(
     a_version_written_by_an_older_program_is_found,
     a_visit_recorded_late,
     a_store_that_holds_versions_is_migrated,
+    a_version_by_plain_sql_marks_its_function,
+    missing_and_low_marks_are_filled_by_the_migration,
     the_latest_withdrawal_tx_and_asof_each_by_itself,
     a_random_history,
 );

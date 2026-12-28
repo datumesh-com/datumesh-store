@@ -13,6 +13,10 @@ All notable changes to `datumesh-store` and `datumesh-store-cli`.
 - **A slice at keys** (provisional): `KeySet`, `Store::slice_values_at`, `slice_seq_at`, `slice_changed_after_at` and `slice_withdrawn_latest_at` read a slice of cells only
   at a set of keys of some of its open arguments. `Store::put_keyed_reads` and `keyed_read` (`KeyedRead`) record, for a computed
   receipt, which of its slice entries was read so, in the new table `keyed_reads`: the entry alone does not say. The trait's default of every new method is `Error::Unsupported`.
+- **Fixed: every stored version has its function mark, whoever writes it** (migration 24, SQLite 20). The marks say whether a held figure is still right as
+  of a named past time. They were written by the store alone, so a version written by a release before 0.7.4 still running on a migrated
+  database, or with plain SQL, was not seen: a read as of a named time gave the held value. A trigger on `versions` writes them now, and the migration
+  adds the missing ones. Reads as of now were not touched by it.
 - **Fixed: `Store::slice_withdrawn_latest` gives the latest `tx` and the latest `asof`, each by itself**, as SPEC 8.2 asks. It gave the `asof` of the withdrawal
   with the latest `tx`: with one withdrawal signed ahead and a later plain one, a computed receipt's `asof` came out too early.
 - **`Store::bound_functions(fn_name, asof)`** (provisional): every function hash a name was ever bound to by a binding that began at or before `asof`, closed ones included, each once, in the order they first began. An engine asks it whether a function read by that name can stop (SPEC 15.12). One statement in both stores, no migration; the trait's default walks back with `resolve_binding` and does not see past a gap.
