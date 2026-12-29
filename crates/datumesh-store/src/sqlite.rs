@@ -44,6 +44,8 @@ pub struct SqliteOptions {
     max_size: usize,
     busy_timeout: Duration,
     durable: bool,
+    /// 0: SQLite's own size.
+    page_cache_mb: usize,
     pub(crate) recording_clock: Option<crate::pool::ClockRef>,
     /// How long the barrier waits for a write transaction in flight (decided 27 Nov, B2/B3).
     pub(crate) barrier_timeout: Duration,
@@ -56,6 +58,7 @@ impl std::fmt::Debug for SqliteOptions {
             .field("busy_timeout", &self.busy_timeout)
             .field("barrier_timeout", &self.barrier_timeout)
             .field("durable", &self.durable)
+            .field("page_cache_mb", &self.page_cache_mb)
             .field("recording_clock", &self.recording_clock.is_some())
             .finish()
     }
@@ -70,12 +73,13 @@ impl Default for SqliteOptions {
 impl SqliteOptions {
     /// At most 8 idle connections kept; a writer waits at most 30 seconds for the
     /// database's write lock (and a reader for a lock held in exclusive mode); every commit
-    /// durable (`synchronous = FULL`).
+    /// durable (`synchronous = FULL`); SQLite's own page cache.
     pub fn new() -> SqliteOptions {
         SqliteOptions {
             max_size: 8,
             busy_timeout: Duration::from_secs(30),
             durable: true,
+            page_cache_mb: 0,
             recording_clock: None,
             barrier_timeout: Duration::from_secs(5),
         }
@@ -120,6 +124,19 @@ impl SqliteOptions {
     /// committed.
     pub fn durable(mut self, yes: bool) -> SqliteOptions {
         self.durable = yes;
+        self
+    }
+
+    /// The most memory, in megabytes, in which **each** connection keeps pages of the file it has read (`PRAGMA cache_size`).
+    /// 0, the default, leaves SQLite's own: 2 MB. It is a limit, not taken at once: a connection fills it as it reads and
+    /// gives it back when it is closed. Nothing about the file changes. A connection drops what it keeps when another one has
+    /// written.
+    ///
+    /// Idle connections keep theirs, and up to [`max_size`](SqliteOptions::max_size) of them (8 by default) can be idle at once: with 32
+    /// MB that is up to 256 MB, reached only when as many calls once ran side by side. The connections in use beyond
+    /// those have as much each until they are closed. [`SqliteStore::open_existing`] takes no options and keeps SQLite's own.
+    pub fn page_cache_mb(mut self, mb: usize) -> SqliteOptions {
+        self.page_cache_mb = mb;
         self
     }
 }
@@ -287,6 +304,12 @@ impl SqliteStore {
         }
         let sync = if self.options.durable { "FULL" } else { "NORMAL" };
         c.execute_batch(&format!("PRAGMA foreign_keys = ON; PRAGMA synchronous = {sync};")).db()?;
+        if self.options.page_cache_mb > 0 {
+            // Negative: in KiB, not in pages. For this connection only, never written to the file. SQLite reads the number
+            // as 32 bits, so a larger one is the most it can hold.
+            let kib = self.options.page_cache_mb.min(i32::MAX as usize / 1024) * 1024;
+            c.execute_batch(&format!("PRAGMA cache_size = -{kib};")).db()?;
+        }
         Ok(c)
     }
 

@@ -4,6 +4,8 @@ All notable changes to `datumesh-store` and `datumesh-store-cli`.
 
 ## Unreleased
 
+- **`SqliteOptions::page_cache_mb(mb)`** (provisional): the memory in which each connection keeps the pages it has read; SQLite's own 2 MB when it is not set,
+  as before. It is for each connection, and up to `max_size` (8) stay open when idle. Nothing in the file changes; no migration.
 - **The rows by value** (SPEC 15.13; provisional; **migration 24, SQLite 20: back up first**, an earlier `migrate` refuses the database afterwards). A
   value slice `{"cell", "value"}` is read as any other by `slice_members`, `slice_values`, `slice_member_hashes`, `slice_seq` (which moves
   when a row comes in, leaves, is withdrawn or is recorded late, and not when it moves between two other values) and

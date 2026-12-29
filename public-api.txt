@@ -760,6 +760,7 @@ pub fn datumesh_store::SqliteOptions::busy_timeout(self, core::time::Duration) -
 pub fn datumesh_store::SqliteOptions::durable(self, bool) -> datumesh_store::SqliteOptions
 pub fn datumesh_store::SqliteOptions::max_size(self, usize) -> datumesh_store::SqliteOptions
 pub fn datumesh_store::SqliteOptions::new() -> datumesh_store::SqliteOptions
+pub fn datumesh_store::SqliteOptions::page_cache_mb(self, usize) -> datumesh_store::SqliteOptions
 pub fn datumesh_store::SqliteOptions::recording_clock(self, datumesh_store::RecordingClock) -> datumesh_store::SqliteOptions
 impl core::clone::Clone for datumesh_store::SqliteOptions
 pub fn datumesh_store::SqliteOptions::clone(&self) -> Self
