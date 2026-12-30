@@ -1,4 +1,4 @@
-//! `SqliteOptions::page_cache_mb` (29 December 2026; provisional): how much of the file each connection keeps in memory once read.
+//! `SqliteOptions::sqlite_cache_mb` (29 December 2026; provisional): how much of the file each connection keeps in memory once read.
 //!
 //! The setting cannot be asked of the store, so it is seen by what it does: the bytes SQLite has allocated in this process
 //! (`sqlite3_memory_used`) after a store read 12 MB of pages. That count is of the whole process, so this file has ONE test, and no other
@@ -76,15 +76,15 @@ fn each_connection_keeps_as_many_pages_as_the_option_says() {
     // The default is SQLite's own 2 MB, as before, and 0 is the default.
     let unset = held(&db, SqliteOptions::new());
     assert!(unset > MB && unset < 4 * MB, "not set: {unset} bytes");
-    let zero = held(&db, SqliteOptions::new().page_cache_mb(0));
+    let zero = held(&db, SqliteOptions::new().sqlite_cache_mb(0));
     assert!((zero - unset).abs() < MB / 2, "0: {zero} bytes, not set: {unset}");
     // Less, and all that was read.
-    let one = held(&db, SqliteOptions::new().page_cache_mb(1));
+    let one = held(&db, SqliteOptions::new().sqlite_cache_mb(1));
     assert!(one < unset - MB / 2, "1 MB: {one} bytes, not set: {unset}");
-    let all = held(&db, SqliteOptions::new().page_cache_mb(32));
+    let all = held(&db, SqliteOptions::new().sqlite_cache_mb(32));
     assert!(all > 10 * MB && all < 34 * MB, "32 MB: {all} bytes");
     // More than SQLite can count is the most it can, not an error and not a small one.
-    let most = held(&db, SqliteOptions::new().page_cache_mb(usize::MAX));
+    let most = held(&db, SqliteOptions::new().sqlite_cache_mb(usize::MAX));
     assert!(most > 10 * MB, "the most: {most} bytes");
     // Nothing about the file: a connection of another program has its own.
     assert_eq!((plain("PRAGMA page_count"), plain("PRAGMA cache_size")), (size, default));
@@ -94,7 +94,7 @@ fn each_connection_keeps_as_many_pages_as_the_option_says() {
     // calls overlaps has the store open another, and each keeps reading until its own cache is as full. Which thread meets the
     // barrier first does not matter; the loops end at the memory, with the clock only as the guard.
     let before = used();
-    let options = SqliteOptions::new().page_cache_mb(32).barrier_timeout(Duration::from_secs(60));
+    let options = SqliteOptions::new().sqlite_cache_mb(32).barrier_timeout(Duration::from_secs(60));
     let s = Arc::new(db.lite().store_with(options));
     read_all(&s);
     let writer = db.lite().conn();
