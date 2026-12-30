@@ -89,8 +89,10 @@ fn each_connection_keeps_as_many_pages_as_the_option_says() {
     // Nothing about the file: a connection of another program has its own.
     assert_eq!((plain("PRAGMA page_count"), plain("PRAGMA cache_size")), (size, default));
 
-    // A connection opened later has it too. The first one waits at the barrier for a writer in flight, so the calls meanwhile go
-    // through another.
+    // A connection opened later has it too. The first one waits at the barrier for a writer in flight (or, if a read got to it
+    // first, a new one waits there), so calls on two threads at once cannot all go through one connection: whichever pair of
+    // calls overlaps has the store open another, and each keeps reading until its own cache is as full. Which thread meets the
+    // barrier first does not matter; the loops end at the memory, with the clock only as the guard.
     let before = used();
     let options = SqliteOptions::new().page_cache_mb(32).barrier_timeout(Duration::from_secs(60));
     let s = Arc::new(db.lite().store_with(options));
@@ -102,6 +104,14 @@ fn each_connection_keeps_as_many_pages_as_the_option_says() {
         std::thread::spawn(move || s.barrier().unwrap())
     };
     let start = Instant::now();
+    let other = {
+        let s = s.clone();
+        std::thread::spawn(move || {
+            while used() - before < 20 * MB && start.elapsed() < Duration::from_secs(50) {
+                read_all(&s);
+            }
+        })
+    };
     while used() - before < 20 * MB {
         assert!(
             start.elapsed() < Duration::from_secs(50),
@@ -110,7 +120,8 @@ fn each_connection_keeps_as_many_pages_as_the_option_says() {
         );
         read_all(&s);
     }
-    assert!(!waiting.is_finished(), "the first one still waits");
+    other.join().unwrap();
+    assert!(!waiting.is_finished(), "the barrier still waits");
     writer.execute_batch("ROLLBACK").unwrap();
     waiting.join().unwrap();
 }
