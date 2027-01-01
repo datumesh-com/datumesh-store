@@ -40,6 +40,7 @@ const T3: &str = "2024-03-20T08:30:00.000000Z";
 const T4: &str = "2024-03-22T00:00:00.000000Z";
 const NAME: &str = "rates.example.org/fx_rate";
 const OTHER_HOST: &str = "other.example.org";
+const THIRD_HOST: &str = "third.example.org";
 
 fn day(d: u32) -> String {
     format!("2024-01-{d:02}T00:00:00.000000Z")
@@ -133,6 +134,11 @@ fn test_case_descriptor() -> Vec<u8> {
 }
 
 fn test_case_cell(host: &str, tc_hash: &str, case: &str, target: &str) -> datumesh_core::Cell {
+    test_case_cell_of(host, "test_case", tc_hash, case, target)
+}
+
+/// A cell with the arguments of a test_case cell, of the function `fn_name`.
+fn test_case_cell_of(host: &str, fn_name: &str, tc_hash: &str, case: &str, target: &str) -> datumesh_core::Cell {
     let args = Value::Object(vec![
         ("case".into(), Scalar::from_lexical(Type::String, case).unwrap().to_value()),
         ("function".into(), Scalar::from_lexical(Type::String, NAME).unwrap().to_value()),
@@ -140,7 +146,7 @@ fn test_case_cell(host: &str, tc_hash: &str, case: &str, target: &str) -> datume
     ]);
     let v = Value::Object(vec![
         ("args".into(), args),
-        ("fn".into(), Value::String("test_case".into())),
+        ("fn".into(), Value::String(fn_name.into())),
         ("fn_hash".into(), Value::String(tc_hash.into())),
         ("ns".into(), Value::String(host.into())),
     ]);
@@ -215,6 +221,133 @@ fn false_test_cells_span_namespaces_and_respect_the_limit(b: Backend) {
     }
     assert_eq!(s.false_test_cells(&other_target, 100).unwrap().len(), 1);
     assert!(s.false_test_cells(&"ee".repeat(32), 100).unwrap().is_empty());
+}
+
+/// The false test cells of a store of every kind of test cell, by target: (cell id, bytes of
+/// the latest receipt), in order of the cell id.
+struct FalseCells {
+    target: String,
+    of_target: Vec<(String, Vec<u8>)>,
+    other_target: String,
+    of_other_target: Vec<(String, Vec<u8>)>,
+}
+
+/// Three hosts and two descriptors of test_case (each descriptor on more than one host), with
+/// cells false, true, and corrected either way, of two targets; and cells that only look like
+/// false test cells of the target.
+fn put_every_kind_of_test_cell(s: &TStore) -> FalseCells {
+    for host in [OTHER_HOST, THIRD_HOST] {
+        s.put_namespace(host, &keydoc_for(host), VALIDATED_AT).unwrap();
+    }
+    let descriptor = |body: &str| {
+        let text = String::from_utf8(test_case_descriptor()).unwrap();
+        let other = text.replace(r#""body":"test_case""#, &format!(r#""body":"{body}""#));
+        assert_ne!(other, text);
+        s.put_descriptor(&jcs(other.as_bytes())).unwrap()
+    };
+    let tc1 = s.put_descriptor(&test_case_descriptor()).unwrap();
+    let tc2 = descriptor("test_case, second text");
+    let not_tc = descriptor("case_of");
+    assert_eq!([&tc1, &tc2, &not_tc].into_iter().collect::<BTreeSet<_>>().len(), 3);
+    let (target, other_target) = ("ab".repeat(32), "cd".repeat(32));
+
+    // Stores the cell's values, one a day; gives the cell with its latest receipt.
+    let put = |host: &str, cell: datumesh_core::Cell, values: &[bool]| {
+        let mut last = Vec::new();
+        for (i, v) in values.iter().enumerate() {
+            last = put_bool(s, host, &cell, *v, &day(i as u32 + 1));
+        }
+        (cell.id(), last)
+    };
+    // (host, descriptor, case, its values in order, whether it is listed), of the target.
+    let mut of_target = Vec::new();
+    for (host, tc, n, values, listed) in [
+        (SLICE_HOST, &tc1, 1, &[false][..], true),
+        (SLICE_HOST, &tc1, 2, &[true], false),
+        (SLICE_HOST, &tc1, 3, &[false, true], false),
+        (SLICE_HOST, &tc1, 4, &[true, false], true),
+        (SLICE_HOST, &tc2, 1, &[false], true),
+        (SLICE_HOST, &tc2, 5, &[true], false),
+        (OTHER_HOST, &tc1, 1, &[false], true),
+        (OTHER_HOST, &tc1, 6, &[false, true, false], true),
+        (OTHER_HOST, &tc2, 7, &[false, true], false),
+        (THIRD_HOST, &tc2, 1, &[false], true),
+        (THIRD_HOST, &tc2, 8, &[true, false], true),
+        (THIRD_HOST, &tc2, 9, &[true, false, true], false),
+    ] {
+        let row = put(host, test_case_cell(host, tc, &case_id(n), &target), values);
+        if listed {
+            of_target.push(row);
+        }
+    }
+    // Of another target: two false, one true. The second has the target as its `case`, which is
+    // the same value under another argument's name.
+    let mut of_other_target = vec![
+        put(SLICE_HOST, test_case_cell(SLICE_HOST, &tc1, &case_id(1), &other_target), &[false]),
+        put(OTHER_HOST, test_case_cell(OTHER_HOST, &tc2, &target, &other_target), &[false]),
+    ];
+    put(THIRD_HOST, test_case_cell(THIRD_HOST, &tc2, &case_id(2), &other_target), &[true]);
+    // False cells of another function, function_hash the target: one of a descriptor of its own,
+    // one under a descriptor that test_case has too. Listed for no target.
+    put(SLICE_HOST, test_case_cell_of(SLICE_HOST, "case_of", &not_tc, &case_id(1), &target), &[false]);
+    put(SLICE_HOST, test_case_cell_of(SLICE_HOST, "case_of", &tc1, &case_id(1), &target), &[false]);
+
+    of_target.sort();
+    of_other_target.sort();
+    assert_eq!((of_target.len(), of_other_target.len()), (7, 2));
+    FalseCells { target, of_target, other_target, of_other_target }
+}
+
+fn false_test_cells_are_the_latest_false_of_every_host_and_descriptor_by_cell_id(b: Backend) {
+    let db = TestDb::migrated(b);
+    let s = slice_store(&db);
+    let w = put_every_kind_of_test_cell(&s);
+    for (target, want) in [(&w.target, &w.of_target), (&w.other_target, &w.of_other_target)] {
+        for limit in 0..=want.len() + 2 {
+            let got = s.false_test_cells(target, limit).unwrap();
+            assert_eq!(got, want[..limit.min(want.len())], "{target}, limit {limit}: the first by cell id");
+        }
+    }
+    assert!(s.false_test_cells(&"ee".repeat(32), 100).unwrap().is_empty());
+}
+
+/// SQLite's statement up to 0.8.3, from before it went through cell_counts.
+const OLD_FALSE_TEST_CELLS: &str = "SELECT c.cell_id, r.bytes FROM cell_args a JOIN cells c ON c.cell_id = a.cell_id
+                        JOIN (SELECT v.receipt_hash, v.cell_id FROM versions v
+                               WHERE coalesce(v.recorded, v.tx) = (SELECT max(coalesce(w.recorded, w.tx)) FROM versions w WHERE w.cell_id = v.cell_id)) m
+                          ON m.cell_id = c.cell_id
+                        JOIN receipts r ON r.hash = m.receipt_hash
+                       WHERE a.name = 'function_hash' AND a.type = 'string' AND a.value = ?1 AND c.fn = 'test_case'
+                         AND r.value_type = 'boolean' AND r.value = 'false'
+                       ORDER BY c.cell_id LIMIT ?2";
+
+/// SQLite only: the store's answers are those of the statement's old text, row for row, without
+/// statistics and with them.
+#[test]
+fn sqlite_false_test_cells_equal_those_of_the_old_statement() {
+    let db = TestDb::migrated(Backend::Sqlite);
+    let s = slice_store(&db);
+    let w = put_every_kind_of_test_cell(&s);
+    let old = |target: &str, limit: usize| -> Vec<(String, Vec<u8>)> {
+        let c = db.lite().conn();
+        let mut st = c.prepare(OLD_FALSE_TEST_CELLS).unwrap();
+        let rows = st.query_map(rusqlite::params![target, limit as i64], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    };
+    let none = "ee".repeat(32);
+    for analyzed in [false, true] {
+        if analyzed {
+            db.analyze();
+        }
+        let s = db.open_again();
+        for (target, n) in [(&w.target, 7), (&w.other_target, 2), (&none, 0)] {
+            assert_eq!(old(target, 100).len(), n, "{target}");
+            for limit in 0..=n + 2 {
+                let got = s.false_test_cells(target, limit).unwrap();
+                assert_eq!(got, old(target, limit), "{target}, limit {limit}, analyzed {analyzed}");
+            }
+        }
+    }
 }
 
 // ---- SP5: dependants_of -------------------------------------------------------------------
@@ -466,6 +599,7 @@ backends!(
     function_test_reads_one_row_by_hash_and_case,
     function_tests_failing_are_fail_or_error_by_case_within_the_limit,
     false_test_cells_span_namespaces_and_respect_the_limit,
+    false_test_cells_are_the_latest_false_of_every_host_and_descriptor_by_cell_id,
     dependants_are_the_names_bound_at_a_time_to_a_reading_hash,
     text_find_with_more_matches_than_the_limit_gives_exactly_the_limit_best_first,
     the_migration_adds_a_trigram_index_on_the_entry_names,

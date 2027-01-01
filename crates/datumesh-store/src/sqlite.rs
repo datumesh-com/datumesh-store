@@ -4327,17 +4327,13 @@ mod tests {
         out
     }
 
-    /// The statements of bounded slices and of the probes look tables up by index only: no
-    /// step scans a table or a whole index (SQLite's counterpart of the PostgreSQL tests'
-    /// sequential-scan counters). Planned on the migrated schema with statistics of a
-    /// loaded store's shape (100,000 cells of one function).
-    #[test]
-    fn bounded_slices_use_indexes() {
+    /// The migrated schema with statistics of a loaded store's shape, as ANALYZE leaves them for
+    /// 100,000 cells of one function, 2 arguments each.
+    fn with_loaded_statistics() -> Connection {
         let c = Connection::open_in_memory().unwrap();
         for m in crate::migrate::sqlite::MIGRATIONS {
             c.execute_batch(m.sql).unwrap();
         }
-        // Statistics as ANALYZE leaves them for 100,000 cells, 2 arguments each.
         c.execute_batch(
             "ANALYZE sqlite_schema;
              INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES
@@ -4354,6 +4350,16 @@ mod tests {
              ANALYZE sqlite_schema;",
         )
         .unwrap();
+        c
+    }
+
+    /// The statements of bounded slices and of the probes look tables up by index only: no
+    /// step scans a table or a whole index (SQLite's counterpart of the PostgreSQL tests'
+    /// sequential-scan counters). Planned on the migrated schema with statistics of a
+    /// loaded store's shape (100,000 cells of one function).
+    #[test]
+    fn bounded_slices_use_indexes() {
+        let c = with_loaded_statistics();
         // A scan of the constraints (json_each) or of a subquery's rows is fine; of a table
         // or an index, not.
         let scans = |s: &str| s.starts_with("SCAN ") && !s.starts_with("SCAN k") && !s.starts_with("SCAN (subquery");
@@ -4382,6 +4388,30 @@ mod tests {
                 "{q:?}: {steps:#?}"
             );
             assert!(!steps.iter().any(|s| scans(s)), "{q:?} scans:\n{steps:#?}");
+        }
+    }
+
+    /// The steps of a plan that read cells (c) or cell_args (a), or an index of them, from end to
+    /// end: a scan, or an index SQLite would build for the one statement (which reads it all).
+    fn reads_all_cells(steps: &[String]) -> Vec<&String> {
+        let of_cells = |s: &str| s.split(' ').nth(1).is_some_and(|t| ["a", "c", "cells", "cell_args"].contains(&t));
+        steps.iter().filter(|s| of_cells(s) && (s.starts_with("SCAN ") || s.contains("AUTOMATIC"))).collect()
+    }
+
+    /// The false test cells of a function are found from the functions called test_case, not by
+    /// reading every cell or every argument: the work follows the number of test cells. A scan of
+    /// cell_counts is fine: it has one row per function and host, not one per cell.
+    #[test]
+    fn false_test_cells_read_no_table_of_cells_from_end_to_end() {
+        let c = with_loaded_statistics();
+        let steps = plan(&c, L::FalseTestCells.sql());
+        assert!(reads_all_cells(&steps).is_empty(), "scans:\n{steps:#?}");
+        // Both are in the plan under the names looked for, each looked up by index.
+        for (table, index) in [("a", "cell_args_key (fn_hash=? AND name=? AND type=?"), ("c", "(cell_id=?)")] {
+            assert!(
+                steps.iter().any(|s| s.starts_with(&format!("SEARCH {table} USING ")) && s.contains(index)),
+                "{table} by {index}:\n{steps:#?}"
+            );
         }
     }
 }
