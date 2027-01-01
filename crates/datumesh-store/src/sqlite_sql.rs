@@ -311,13 +311,20 @@ statements! {
                          WHERE t.fn_hash = ?1 AND (?2 IS NULL OR t.fn_name = ?2) AND t.last_result IN ('fail', 'error')
                          ORDER BY t."case" LIMIT ?3"#;
     // The stored test cells whose function_hash argument is ?1 and whose latest version is false.
-    FalseTestCells = "SELECT c.cell_id, r.bytes FROM cell_args a JOIN cells c ON c.cell_id = a.cell_id
+    // No index leads with an argument's value (PostgreSQL has cell_args_name_value), so the
+    // counter names the functions called test_case, and cell_args_key is read for these alone:
+    // the work follows the test cells of ?1, not all cells (a string's sort_key is its value).
+    FalseTestCells = "SELECT c.cell_id, r.bytes
+                        FROM (SELECT DISTINCT fn_hash FROM cell_counts WHERE fn = 'test_case') k
+                        CROSS JOIN cell_args a INDEXED BY cell_args_key
+                          ON a.fn_hash = k.fn_hash AND a.name = 'function_hash' AND a.type = 'string'
+                         AND a.sort_key = ?1 AND a.value = ?1
+                        CROSS JOIN cells c ON c.cell_id = a.cell_id AND c.fn = 'test_case'
                         JOIN (SELECT v.receipt_hash, v.cell_id FROM versions v
                                WHERE coalesce(v.recorded, v.tx) = (SELECT max(coalesce(w.recorded, w.tx)) FROM versions w WHERE w.cell_id = v.cell_id)) m
                           ON m.cell_id = c.cell_id
                         JOIN receipts r ON r.hash = m.receipt_hash
-                       WHERE a.name = 'function_hash' AND a.type = 'string' AND a.value = ?1 AND c.fn = 'test_case'
-                         AND r.value_type = 'boolean' AND r.value = 'false'
+                       WHERE r.value_type = 'boolean' AND r.value = 'false'
                        ORDER BY c.cell_id LIMIT ?2";
     // The names bound at ?2 to a hash that reads ?1: the latest binding of each name that was
     // bound to a reader (one query), at most ?3.
